@@ -22,19 +22,22 @@ export const WAVEFORM_LABELS: Record<WaveformType, string> = {
   random: "Al azar (cada luz prende o apaga)",
 };
 
-/** Qué marca el paso: la velocidad propia, el ritmo de la música, o cuánto
- *  suena una parte de ella. Sin música (lib/audioInput.ts) todos vuelven a la
- *  velocidad propia. */
-export type EffectSource = "clock" | "beat" | "bass" | "mid" | "treble" | "reggaeton";
+/** Qué marca el paso: la velocidad propia, el ritmo de la música, o una parte
+ *  de ella: los golpes del bombo, los de toda la pista sin la voz, o la voz
+ *  sin la pista (lib/audioInput.ts). */
+export type EffectSource = "clock" | "beat" | "bass" | "track" | "voice";
 
 export const EFFECT_SOURCE_LABELS: Record<EffectSource, string> = {
   clock: "Tiempo fijo",
   beat: "Ritmo",
   bass: "Graves",
-  mid: "Medios",
-  treble: "Agudos",
-  reggaeton: "Reggaetón",
+  track: "Pista",
+  voice: "Voz",
 };
+
+/** Lo que se seguía antes y lo que lo reemplaza: medios y agudos se
+ *  confundían con la voz, y el reggaetón (un dembow fijo) es la pista de verdad. */
+export const OLD_SOURCES: Record<string, EffectSource> = { mid: "voice", treble: "voice", reggaeton: "track" };
 
 /** Una onda sobre un canal, o una figura que dibujan las cabezas alrededor de
  *  donde estén apuntando (sin tocar sus faders: se puede mover el centro). */

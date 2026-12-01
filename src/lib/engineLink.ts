@@ -1,5 +1,5 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
-import { getAudioFeed, heardLevels } from "@/lib/audioInput";
+import { getAudioFeed, heardLevels, onHit } from "@/lib/audioInput";
 import type { ChannelValues } from "@/lib/fade";
 import { fetchWasm, WasmShow } from "@/lib/wasmEngine";
 import {
@@ -258,8 +258,14 @@ class RemoteLink implements EngineLink {
       if (audio || hadAudio) this.send({ type: "audio", audio });
       hadAudio = audio !== null;
     }, AUDIO_MS);
+    // Un golpe no espera al próximo envío: la luz cae con el «pum».
+    const stopHits = onHit(() => {
+      const audio = audioMessage();
+      if (audio) this.send({ type: "audio", audio });
+    });
     return () => {
       clearInterval(audioTimer);
+      stopHits();
       this.host = null;
     };
   }

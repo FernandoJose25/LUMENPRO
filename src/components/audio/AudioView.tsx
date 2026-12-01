@@ -2,13 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { Fader } from "@/components/ui/Fader";
-import { BAND_NAMES, getAudioFeed, type AudioInput, type Band } from "@/lib/audioInput";
+import { CUES, getAudioFeed, type AudioInput, type Cue } from "@/lib/audioInput";
 import { useFixtureStore } from "@/lib/fixtureStore";
 import { PC_AUDIO, appLabel, appOf, appSource, listPcApps, pcAudioAvailable } from "@/lib/pcAudio";
 import { EFFECT_SOURCE_LABELS } from "@/types/effect";
 import { VirtualDj } from "./VirtualDj";
 
-const BAND_LABELS: Record<Band, string> = { bass: "Graves", mid: "Medios", treble: "Agudos" };
 
 /** Escuchar la música para que los effects la sigan (ver Effect.source). */
 export function AudioView({ audio }: { audio: AudioInput }) {
@@ -89,7 +88,7 @@ export function AudioView({ audio }: { audio: AudioInput }) {
               <span>
                 Solo con música (para los discursos)
                 <span className="block text-[11px] text-text-secondary">
-                  Sin marcar, cualquier sonido prende lo que sigue a los graves, medios o agudos, también la voz.
+                  Sin marcar, cualquier sonido prende lo que sigue a los graves, la pista o la voz, también un discurso.
                   Marcado, espera a reconocer el ritmo de una canción: los discursos y el ruido no prenden nada.
                 </span>
               </span>
@@ -128,7 +127,7 @@ export function AudioView({ audio }: { audio: AudioInput }) {
             </ul>
           )}
           <p className="mt-3 text-[11px] text-text-secondary">
-            Sin música (o sin escuchar), los que siguen a los graves, medios o agudos se quedan en su mínimo: con
+            Sin música (o sin escuchar), los que siguen a los graves, la pista o la voz se quedan en su mínimo: con
             mínimo 0, apagados. Los que siguen el ritmo siguen con su velocidad normal.
           </p>
         </Panel>
@@ -139,7 +138,7 @@ export function AudioView({ audio }: { audio: AudioInput }) {
 
 /** Se dibuja sin pasar por React: se mueve 60 veces por segundo. */
 function Meters({ listening }: { listening: boolean }) {
-  const bars = useRef<Partial<Record<Band, HTMLDivElement | null>>>({});
+  const bars = useRef<Partial<Record<Cue, HTMLDivElement | null>>>({});
   const beat = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -149,9 +148,9 @@ function Meters({ listening }: { listening: boolean }) {
       raf = requestAnimationFrame(draw);
       const feed = getAudioFeed();
       const beats = feed?.beats() ?? null;
-      for (const band of BAND_NAMES) {
-        const bar = bars.current[band];
-        if (bar) bar.style.width = `${(feed?.levels[band] ?? 0) * 100}%`;
+      for (const cue of CUES) {
+        const bar = bars.current[cue];
+        if (bar) bar.style.width = `${(feed?.levels[cue] ?? 0) * 100}%`;
       }
       if (beat.current) beat.current.style.opacity = String(beats === null ? 0.1 : Math.max(0.1, 1 - (beats % 1) * 2));
     };
@@ -164,11 +163,11 @@ function Meters({ listening }: { listening: boolean }) {
     <div className="mt-4 flex items-center gap-4">
       <span ref={beat} className="h-12 w-12 shrink-0 rounded-full bg-accent opacity-10" aria-hidden />
       <div className="flex flex-1 flex-col gap-2">
-        {BAND_NAMES.map((band) => (
-          <div key={band} className="flex items-center gap-2 text-xs text-text-secondary">
-            <span className="w-14">{BAND_LABELS[band]}</span>
+        {CUES.map((cue) => (
+          <div key={cue} className="flex items-center gap-2 text-xs text-text-secondary">
+            <span className="w-14">{EFFECT_SOURCE_LABELS[cue]}</span>
             <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-panel2">
-              <div ref={(el) => (bars.current[band] = el)} className="h-full rounded-full bg-accent" style={{ width: 0 }} />
+              <div ref={(el) => (bars.current[cue] = el)} className="h-full rounded-full bg-accent" style={{ width: 0 }} />
             </div>
           </div>
         ))}

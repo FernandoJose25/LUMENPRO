@@ -830,7 +830,7 @@ mod tests {
         assert_eq!(reply["session"]["doc"], doc());
         assert_eq!(reply["session"]["playback"]["runningEffectIds"], json!(["fx"]));
         assert_eq!(reply["listening"], false);
-        send(&engine, 3, json!([{ "type": "audio", "audio": { "levels": { "bass": 0, "mid": 0, "treble": 0 }, "beat": null } }]));
+        send(&engine, 3, json!([{ "type": "audio", "audio": { "levels": { "bass": 0, "track": 0, "voice": 0 }, "beat": null } }]));
         assert_eq!(ask(&engine, json!({ "cmd": "attach", "pid": 8 }))["listening"], true);
         send(&engine, 4, json!([{ "type": "audio", "audio": null }]));
         assert_eq!(ask(&engine, json!({ "cmd": "attach", "pid": 9 }))["listening"], false);

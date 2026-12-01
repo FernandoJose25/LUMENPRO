@@ -2,28 +2,43 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createBeatTracker, type BeatTracker } from "@/lib/beatTracker";
 import { createIntensityDetector, spectralFlux, type Intensity } from "@/lib/intensity";
 import { appLabel, appOf, isPcSource, openPcAudio } from "@/lib/pcAudio";
+import { createSeparator } from "@/lib/separation";
 import { readSetting, writeSetting } from "@/lib/settings";
 
+/** Las partes de lo que suena que se dibujan (Música → Pista) y con las que
+ *  se busca el ritmo. */
 export type Band = "bass" | "mid" | "treble";
 
 /** Hz. */
 const BANDS: Record<Band, [number, number]> = { bass: [40, 160], mid: [160, 2000], treble: [2000, 10000] };
 export const BAND_NAMES = Object.keys(BANDS) as Band[];
 
-const TICK_MS = 20;
+/** Lo que pueden seguir los effects (Effect.source): los golpes del bombo,
+ *  los de toda la pista sin la voz, o la voz sin la pista. */
+export type Cue = "bass" | "track" | "voice";
+export const CUES: Cue[] = ["bass", "track", "voice"];
+
+/** Los graves se miran cada 10 ms; el espectro (ritmo, pista y voz), cada ~20. */
+const TICK_MS = 10;
+const SPECTRUM_MS = 18;
+/** El espectro de siempre y el de la voz y la pista, que necesita ver los
+ *  armónicos de una voz grave (más finos). */
+const SPECTRUM_SIZE = 2048;
+const SEPARATION_SIZE = 4096;
 const BPM_REFRESH_MS = 500;
 
-/** Lo que se está oyendo ahora. Vive fuera de React: cambia 50 veces por
+/** Lo que se está oyendo ahora. Vive fuera de React: cambia 100 veces por
  *  segundo y lo leen los medidores y el enlace con el motor. */
 export interface AudioFeed {
-  /** 0–1 por banda: 1 en cada golpe y se apaga rápido hasta el siguiente;
-   *  sin golpes, 0. Es lo que siguen los effects. */
-  levels: Record<Band, number>;
-  /** Golpes contados por banda, con decimales (cada uno llega en un instante):
-   *  lo que sigue a una banda avanza con ellos. */
-  hits?: Record<Band, number>;
-  /** Para dibujar lo que suena (Música → Pista): como `levels`, pero en
-   *  silencio o en pausa es 0 de verdad (levels se ajusta hasta a un ruido). */
+  /** 0–1: los graves y la pista, 1 en cada golpe que se apaga rápido hasta el
+   *  siguiente (sin golpes, 0); la voz, cuánto se oye al que canta. Es lo
+   *  que siguen los effects. */
+  levels: Record<Cue, number>;
+  /** Golpes contados (sílabas en la voz), con decimales (cada uno llega en
+   *  un instante): lo que sigue a una parte avanza con ellos. */
+  hits?: Record<Cue, number>;
+  /** Para dibujar lo que suena (Música → Pista): en silencio o en pausa es 0
+   *  de verdad. */
   loudness?: Record<Band, number>;
   /** Golpes contados, con decimales; null si no se reconoce un ritmo. */
   beats: () => number | null;
@@ -34,11 +49,19 @@ export interface AudioFeed {
   intensity?: () => Intensity | null;
 }
 
-const SILENCE: Record<Band, number> = { bass: 0, mid: 0, treble: 0 };
+const SILENCE: Record<Cue, number> = { bass: 0, track: 0, voice: 0 };
 
 /** Lo que se le pasa a los effects: con "Solo con música", sin ritmo no suena nada. */
-export function heardLevels(feed: AudioFeed): Record<Band, number> {
+export function heardLevels(feed: AudioFeed): Record<Cue, number> {
   return feed.musicOnly?.() && feed.beats() === null ? { ...SILENCE } : { ...feed.levels };
+}
+
+/** Al oír un golpe (de los graves o de la pista): el enlace con el motor lo
+ *  manda en el acto, sin esperar su próximo envío, y la luz cae con el golpe. */
+const hitListeners = new Set<() => void>();
+export function onHit(listener: () => void): () => void {
+  hitListeners.add(listener);
+  return () => hitListeners.delete(listener);
 }
 
 let feed: AudioFeed | null = null;
@@ -101,40 +124,112 @@ export interface HitState {
 
 export const NO_HITS: HitState = { peak: -120, before: [-120, -120], lastHit: -Infinity, punch: 0, target: 0, count: 0 };
 
-/** Entre golpes, lo mínimo (ms; un redoble de reggaetón entra), cuánto dura el
+/** Cómo van los golpes de algo: lo mínimo entre dos (ms), cuánto dura el
  *  fogonazo y cuánto baja por segundo lo más alto que sonó. */
-const HIT: Record<Band, { gapMs: number; fadeMs: number; dropDbPerS: number }> = {
-  bass: { gapMs: 90, fadeMs: 90, dropDbPerS: 50 },
-  mid: { gapMs: 70, fadeMs: 70, dropDbPerS: 60 },
-  treble: { gapMs: 55, fadeMs: 50, dropDbPerS: 80 },
-};
-/** Cuánto tiene que sobresalir un golpe de lo que venía sonando. */
-const MIN_RISE_DB = 3.5;
+interface HitTiming {
+  gapMs: number;
+  fadeMs: number;
+  dropDbPerS: number;
+  /** Cuánto tiene que sobresalir de lo que venía sonando (dB). */
+  riseDb: number;
+}
+
+/** Las sílabas del que canta: entre una y otra la voz baja un poco, y lo
+ *  más alto que sonó la sigue rápido para notar la siguiente. */
+const SYLLABLES: HitTiming = { gapMs: 120, fadeMs: 150, dropDbPerS: 120, riseDb: 3 };
 const COUNT_EASE_MS = 50;
 
-/**
- * Los golpes de una banda (el bombo en los graves, la caja en los medios, los
- * platillos en los agudos): lo que sobresale de golpe por encima de lo que
- * venía sonando, no lo que suena parejo (el bajo del reggaetón suena todo el
- * rato y no debe dejar la luz prendida), ni lo que vuelve a subir cuando el
- * bombo y el bajo se mezclan.
- */
-export function followHits(state: HitState, db: number, gate: number, now: number, dtMs: number, band: Band): HitState {
-  const { gapMs, fadeMs, dropDbPerS } = HIT[band];
-  const rise = db - Math.max(gate, Math.min(...state.before));
-  const hit = db > gate && rise >= MIN_RISE_DB && now - state.lastHit >= gapMs;
+/** Un golpe más (o ninguno): 1 en el golpe que se apaga en `fadeMs`; sin
+ *  sonido, a oscuras al instante. El contador llega al golpe en un instante. */
+function countHit(state: HitState, hit: boolean, silent: boolean, now: number, dtMs: number, fadeMs: number): HitState {
   const target = state.target + (hit ? 1 : 0);
-  const peak = Math.max(db, state.peak - (dropDbPerS * dtMs) / 1000);
   return {
-    peak,
-    before: [state.before[1], peak],
+    ...state,
     lastHit: hit ? now : state.lastHit,
-    // Sin sonido, a oscuras al instante.
-    punch: db <= gate ? 0 : hit ? 1 : state.punch * Math.exp(-dtMs / fadeMs),
+    punch: silent ? 0 : hit ? 1 : state.punch * Math.exp(-dtMs / fadeMs),
     target,
     count: state.count + (target - state.count) * (1 - Math.exp(-dtMs / COUNT_EASE_MS)),
   };
 }
+
+/**
+ * Los golpes de algo que suena (las sílabas de la voz): lo que sobresale de
+ * golpe por encima de lo que venía sonando, no lo que se sostiene.
+ */
+export function followHits(state: HitState, db: number, gate: number, now: number, dtMs: number, timing = SYLLABLES): HitState {
+  const rise = db - Math.max(gate, Math.min(...state.before));
+  const hit = db > gate && rise >= timing.riseDb && now - state.lastHit >= timing.gapMs;
+  const peak = Math.max(db, state.peak - (timing.dropDbPerS * dtMs) / 1000);
+  return { ...countHit(state, hit, db <= gate, now, dtMs, timing.fadeMs), peak, before: [state.before[1], peak] };
+}
+
+/** Lo que oye el bombo (Hz): sin el retumbe de abajo ni la caja o la voz de arriba. */
+export const KICK_HZ: [number, number] = [35, 130];
+/** Lo que se mide cada vez (ms) y contra qué de antes (ms): lo más bajo que
+ *  sonó entre 15 y 60 ms atrás, sin el golpe que está entrando. */
+const KICK_WINDOW_MS = 25;
+const KICK_FLOOR_MS: [number, number] = [15, 60];
+const KICK_STEP_MS = 2.5;
+/** Cuánto tiene que subir de golpe (dB), lo mínimo entre dos (ms; un redoble
+ *  de reggaetón entra) y cuánto dura el fogonazo. */
+const KICK_RISE_DB = 3;
+const KICK_GAP_MS = 90;
+const KICK_FADE_MS = 90;
+/** Lo más alto que sonó baja 30 dB por segundo, y un bombo nuevo lo pasa por 1,5 dB. */
+const KICK_HOLD_DROP_DB_PER_S = 30;
+const KICK_OVER_HELD_DB = 1.5;
+/** De la energía de la onda a la escala de bandDb: lo mismo medido en el
+ *  espectro (ventana Blackman) da 8,2 dB menos. */
+const WAVE_TO_BAND_DB = -8.2;
+
+export interface Kick {
+  /** Cuánto suenan los graves ahora (dB, en la escala de bandDb). */
+  db: number;
+  /** Cuánto subieron de golpe (dB). */
+  rise: number;
+}
+
+/**
+ * Los graves de ahora contra los de hace un momento, sobre la onda ya
+ * filtrada (KICK_HZ) y no sobre el espectro: el espectro mira 43 ms con una
+ * ventana que casi no ve lo último, así que el bombo se notaba unos 10 ms
+ * tarde. Así se ve apenas entra.
+ */
+export function kickRise(samples: Float32Array, rate: number): Kick {
+  const n = samples.length;
+  const span = Math.round((KICK_WINDOW_MS / 1000) * rate);
+  const [nearest, farthest] = KICK_FLOOR_MS.map((ms) => Math.round((ms / 1000) * rate));
+  const step = Math.max(1, Math.round((KICK_STEP_MS / 1000) * rate));
+  const from = Math.max(0, n - farthest - span);
+  const sums = new Float64Array(n - from + 1);
+  for (let i = from; i < n; i++) sums[i - from + 1] = sums[i - from] + samples[i] * samples[i];
+  const energy = (end: number) => (sums[end - from] - sums[end - from - span]) / span;
+  let floor = Infinity;
+  for (let back = nearest; back <= farthest && n - back - span >= from; back += step) floor = Math.min(floor, energy(n - back));
+  const db = 10 * Math.log10(energy(n) + 1e-12) + WAVE_TO_BAND_DB;
+  return { db, rise: db - (10 * Math.log10(floor + 1e-12) + WAVE_TO_BAND_DB) };
+}
+
+/**
+ * Cada «pum»: lo que sube de golpe en los graves, no lo que suena parejo (el
+ * bajo del reggaetón suena todo el rato y no debe dejar la luz prendida). Y
+ * tiene que pasar a lo más alto que sonó hace poco, que va bajando: la cola
+ * del bombo y el 808 se refuerzan y se cancelan (baten), y la vuelta de cada
+ * bajón no es otro bombo.
+ */
+export function followKick(state: HitState, kick: Kick, gate: number, now: number, dtMs: number): HitState {
+  const held = state.peak - (KICK_HOLD_DROP_DB_PER_S * dtMs) / 1000;
+  const hit =
+    kick.db > gate &&
+    kick.rise >= KICK_RISE_DB &&
+    kick.db >= held + KICK_OVER_HELD_DB &&
+    now - state.lastHit >= KICK_GAP_MS;
+  return { ...countHit(state, hit, kick.db <= gate, now, dtMs, KICK_FADE_MS), peak: Math.max(kick.db, held) };
+}
+
+/** Los golpes de la pista: el bombo y lo que separa lib/separation.ts. */
+const TRACK_GAP_MS = 100;
+const TRACK_FADE_MS = 90;
 
 function bandDb(spectrum: Float32Array, hzPerBin: number, [from, to]: [number, number]): number {
   const first = Math.max(1, Math.round(from / hzPerBin));
@@ -150,6 +245,100 @@ function onset(before: Record<Band, number>, now: Record<Band, number>, gate: nu
   return rise("bass") + rise("mid") * 0.5;
 }
 
+/** Lo que llega de la entrada en cada vuelta. */
+export interface Frames {
+  /** Los graves (KICK_HZ), la onda: lo último que sonó (al menos 85 ms). */
+  low: Float32Array;
+  /** Cada ~20 ms, en dB por frecuencia: el espectro de siempre
+   *  (SPECTRUM_SIZE) y los de lo del centro, (L+R)/2, y de los costados,
+   *  (L−R)/2 (SEPARATION_SIZE). */
+  spectrum?: { all: Float32Array; mid: Float32Array; side: Float32Array };
+}
+
+export interface Analysis {
+  feed: AudioFeed;
+  tracker: BeatTracker;
+  tick: (now: number, frames: Frames) => void;
+}
+
+/** Lo que se oye, en limpio: los golpes de los graves y de la pista, la voz,
+ *  el ritmo y cómo suena. Sin Web Audio: listen() le pasa lo que escucha. */
+export function createAnalysis(rate: number, sensitivity: () => number, musicOnly: () => boolean): Analysis {
+  const hzPerBin = rate / SPECTRUM_SIZE;
+  const tracker = createBeatTracker();
+  const intensity = createIntensityDetector();
+  const separator = createSeparator(rate / SEPARATION_SIZE, SEPARATION_SIZE / 2);
+  const bands: Record<Band, BandState> = { bass: SILENT_BAND, mid: SILENT_BAND, treble: SILENT_BAND };
+  const amplitudes = new Float32Array(SPECTRUM_SIZE / 2);
+  // Hasta 16 kHz: más arriba casi no hay música, solo ruido.
+  const fluxBins = Math.min(SPECTRUM_SIZE / 2, Math.round(16000 / hzPerBin));
+  const feed: AudioFeed = {
+    levels: { ...SILENCE },
+    hits: { ...SILENCE },
+    loudness: { bass: 0, mid: 0, treble: 0 },
+    beats: () => tracker.beats(performance.now()),
+    bpm: () => tracker.bpm(),
+    musicOnly,
+    intensity: intensity.intensity,
+  };
+  let kick = NO_HITS;
+  let track = NO_HITS;
+  let syllables = NO_HITS;
+  let voiceBand = SILENT_BAND;
+  let singing = 0;
+  let before: Record<Band, number> | null = null;
+  let silent = true;
+  let last: number | null = null;
+  let lastSpectrum: number | null = null;
+
+  return {
+    feed,
+    tracker,
+    tick(now, { low, spectrum }) {
+      const dt = last === null ? 0 : now - last;
+      last = now;
+      const gate = gateDb(sensitivity());
+      const graves = kickRise(low, rate);
+      const kicks = kick.target;
+      kick = followKick(kick, graves, gate, now, dt);
+      const kicked = kick.target > kicks;
+      let trackHit = kicked;
+
+      if (spectrum) {
+        const dtSpectrum = lastSpectrum === null ? 0 : now - lastSpectrum;
+        lastSpectrum = now;
+        const current = { bass: 0, mid: 0, treble: 0 };
+        for (const band of BAND_NAMES) {
+          current[band] = bandDb(spectrum.all, hzPerBin, BANDS[band]);
+          bands[band] = followBand(bands[band], current[band], gate, dtSpectrum);
+          feed.loudness![band] = bands[band].level * audible(current[band]);
+        }
+        if (before) tracker.push(now, onset(before, current, gate));
+        silent = BAND_NAMES.every((band) => current[band] <= gate);
+        intensity.push(spectralFlux(spectrum.all, amplitudes, fluxBins), silent);
+        before = current;
+
+        const heard = separator.push(spectrum.mid, spectrum.side, now, gate);
+        trackHit ||= heard.trackHit;
+        singing = heard.voice;
+        voiceBand = followBand(voiceBand, heard.voiceDb, gate, dtSpectrum);
+        // Las sílabas, solo mientras canta: lo que queda de la pista no cuenta.
+        syllables = followHits(syllables, singing > 0.5 ? heard.voiceDb : -120, gate, now, dtSpectrum);
+      }
+
+      const tracks = track.target;
+      track = countHit(track, trackHit && now - track.lastHit >= TRACK_GAP_MS, silent && graves.db <= gate, now, dt, TRACK_FADE_MS);
+      feed.levels.bass = kick.punch;
+      feed.levels.track = track.punch;
+      feed.levels.voice = singing * voiceBand.level;
+      feed.hits!.bass = kick.count;
+      feed.hits!.track = track.count;
+      feed.hits!.voice = syllables.count;
+      if (kicked || track.target > tracks) for (const listener of hitListeners) listener();
+    },
+  };
+}
+
 export interface Session {
   feed: AudioFeed;
   tracker: BeatTracker;
@@ -159,55 +348,71 @@ export interface Session {
 export function listen(stream: MediaStream, sensitivity: () => number, musicOnly: () => boolean): Session {
   const context = new AudioContext();
   void context.resume();
-  const analyser = context.createAnalyser();
-  analyser.fftSize = 2048;
-  analyser.smoothingTimeConstant = 0;
-  context.createMediaStreamSource(stream).connect(analyser);
-
-  const spectrum = new Float32Array(analyser.frequencyBinCount);
-  const hzPerBin = context.sampleRate / analyser.fftSize;
-  const tracker = createBeatTracker();
-  const bands: Record<Band, BandState> = { bass: SILENT_BAND, mid: SILENT_BAND, treble: SILENT_BAND };
-  const hits: Record<Band, HitState> = { bass: NO_HITS, mid: NO_HITS, treble: NO_HITS };
-  const intensity = createIntensityDetector();
-  const amplitudes = new Float32Array(analyser.frequencyBinCount);
-  // Hasta 16 kHz: más arriba casi no hay música, solo ruido.
-  const fluxBins = Math.min(analyser.frequencyBinCount, Math.round(16000 / hzPerBin));
-  const audioFeed: AudioFeed = {
-    levels: { bass: 0, mid: 0, treble: 0 },
-    hits: { bass: 0, mid: 0, treble: 0 },
-    loudness: { bass: 0, mid: 0, treble: 0 },
-    beats: () => tracker.beats(performance.now()),
-    bpm: () => tracker.bpm(),
-    musicOnly,
-    intensity: intensity.intensity,
+  const source = context.createMediaStreamSource(stream);
+  const analyser = (size: number) => {
+    const node = context.createAnalyser();
+    node.fftSize = size;
+    node.smoothingTimeConstant = 0;
+    return node;
   };
-  let before: Record<Band, number> | null = null;
-  let last = performance.now();
+
+  const all = analyser(SPECTRUM_SIZE);
+  source.connect(all);
+
+  // Los graves, ya filtrados: se mide la onda.
+  const low = analyser(context.sampleRate > 50000 ? 8192 : 4096);
+  const filters = (
+    [
+      ["highpass", KICK_HZ[0]],
+      ["lowpass", KICK_HZ[1]],
+      ["lowpass", KICK_HZ[1]],
+    ] as const
+  ).map(([type, hz]) => {
+    // En Web Audio la Q de estos dos es en dB: -3 dB es la de Butterworth (sin pico).
+    const node = new BiquadFilterNode(context, { type, frequency: hz, Q: -3.01 });
+    return node;
+  });
+  filters.reduce<AudioNode>((from, node) => from.connect(node), source).connect(low);
+
+  // Lo del centro y lo de los costados. Un micrófono (mono) va igual a los
+  // dos lados: los costados quedan en silencio.
+  const stereo = new GainNode(context, { channelCount: 2, channelCountMode: "explicit", channelInterpretation: "speakers" });
+  source.connect(stereo);
+  const mid = analyser(SEPARATION_SIZE);
+  stereo.connect(mid);
+  const side = analyser(SEPARATION_SIZE);
+  const split = context.createChannelSplitter(2);
+  stereo.connect(split);
+  split.connect(new GainNode(context, { gain: 0.5 }), 0).connect(side);
+  split.connect(new GainNode(context, { gain: -0.5 }), 1).connect(side);
+
+  const analysis = createAnalysis(context.sampleRate, sensitivity, musicOnly);
+  const waveform = new Float32Array(low.fftSize);
+  const frames: Frames = { low: waveform };
+  const spectrum = {
+    all: new Float32Array(all.frequencyBinCount),
+    mid: new Float32Array(mid.frequencyBinCount),
+    side: new Float32Array(side.frequencyBinCount),
+  };
+  let lastSpectrum = -Infinity;
 
   const timer = setInterval(() => {
     const now = performance.now();
-    const gate = gateDb(sensitivity());
-    analyser.getFloatFrequencyData(spectrum);
-    const current = { bass: 0, mid: 0, treble: 0 };
-    for (const band of BAND_NAMES) {
-      current[band] = bandDb(spectrum, hzPerBin, BANDS[band]);
-      bands[band] = followBand(bands[band], current[band], gate, now - last);
-      hits[band] = followHits(hits[band], current[band], gate, now, now - last, band);
-      audioFeed.levels[band] = hits[band].punch;
-      audioFeed.hits![band] = hits[band].count;
-      // La pista se dibuja con lo que suena, no con los golpes.
-      audioFeed.loudness![band] = bands[band].level * audible(current[band]);
+    low.getFloatTimeDomainData(waveform);
+    frames.spectrum = undefined;
+    if (now - lastSpectrum >= SPECTRUM_MS) {
+      all.getFloatFrequencyData(spectrum.all);
+      mid.getFloatFrequencyData(spectrum.mid);
+      side.getFloatFrequencyData(spectrum.side);
+      frames.spectrum = spectrum;
+      lastSpectrum = now;
     }
-    if (before) tracker.push(now, onset(before, current, gate));
-    intensity.push(spectralFlux(spectrum, amplitudes, fluxBins), BAND_NAMES.every((band) => current[band] <= gate));
-    before = current;
-    last = now;
+    analysis.tick(now, frames);
   }, TICK_MS);
 
   return {
-    feed: audioFeed,
-    tracker,
+    feed: analysis.feed,
+    tracker: analysis.tracker,
     stop: () => {
       clearInterval(timer);
       stream.getTracks().forEach((t) => t.stop());

@@ -457,11 +457,16 @@ impl Waveform {
 #[serde(rename_all = "camelCase")]
 pub enum EffectSource {
     Beat,
+    /// Los golpes del bombo.
     Bass,
-    Mid,
-    Treble,
-    /// El dembow, enganchado al ritmo: bombo, caja, bombo, caja.
-    Reggaeton,
+    /// Los golpes de toda la pista, sin la voz. El reggaetón (un dembow fijo)
+    /// pasó a ser esto.
+    #[serde(alias = "reggaeton")]
+    Track,
+    /// La voz del que canta, sin la pista. Medios y agudos se confundían con
+    /// ella y pasaron a ser esto.
+    #[serde(alias = "mid", alias = "treble")]
+    Voice,
     #[default]
     #[serde(other)]
     Clock,

@@ -1,3 +1,19 @@
+## Novedades de la 0.19.0
+
+**Graves, Pista y Voz.** En «Sigue a» ahora hay tres partes de la música:
+
+- **Graves**, el que ya te gustaba, ahora más ajustado: LUMEN se entera de cada «pum» del bombo unos 10 ms antes (lo mira en la onda y no en el espectro) y lo manda a las luces en el acto, sin esperar el siguiente envío: en total la luz cae unos 20 ms antes. La voz sigue sin contar.
+- **Pista**: todos los golpes de la música (bombo, caja, palmas), estén en los graves, los medios o los agudos, y la voz no cuenta. Va lento o rápido según la canción, sin un patrón fijo.
+- **Voz**: solo el que canta, y la pista no cuenta. La luz sube cuando canta y se apaga cuando calla, y cada palabra hace avanzar el efecto.
+
+Puedes intercalar: un grupo con la Pista y otro con la Voz. Nuevos efectos listos: **Golpe de la pista**, **Al azar con la pista**, **Persecución con la pista**, **Salto de color con la pista**, **Brillo con la voz**, **Persecución con la voz**, **Salto de color con la voz** y, en los estrobos de segmentos, **Cortadora con la pista**, **Flash con la pista** y **Flash con la voz**.
+
+LUMEN separa la voz de la pista solo, mientras suena: recuerda lo que se repite en la canción (la pista vuelve igual cada compás, la voz no), mira lo que suena al centro del estéreo y busca los armónicos de una voz. Tarda un par de segundos en aprender cada canción. Funciona mejor con la música de la laptop o con «Solo Brave» que con un micrófono.
+
+**Se van Reggaetón, Medios y Agudos.** Lo que seguía al reggaetón pasa a seguir la Pista, y lo que seguía a los medios o a los agudos pasa a seguir la Voz. En tus momentos y botones, **Golpe reggaetón** y **Golpe de caja** pasan a **Golpe de la pista**, **Brillo con los agudos** a **Brillo con la voz**, y así los demás.
+
+**Escenario.** El aviso de arriba ahora dice claro que lo que tocas va directo a las luces; **Vista previa** es para probar solo en la pantalla.
+
 ## Novedades de la 0.18.0
 
 **Piloto automático (de sound-to-light-osc).** LUMEN escucha si la música está **calmada**, **normal** o **intensa** (por ejemplo, cuando revienta el coro) y cambia solo de momento, siempre al empezar un compás para que no se note el corte. Cambia cuando cambia la música, o después de 32 tiempos en el mismo momento para no repetir, y nunca antes de 8 tiempos desde el último cambio. Se prende en **Escenario**, al lado de los momentos, con **Piloto automático**; en **Ajustar** eliges qué momentos van con cada música (ya viene: Hora loca para calmada, Hora loca con música para normal, Hora loca + estrobo para intensa). Al lado se ve cómo suena la música ahora. Mientras está prendido se ve arriba, con **■ Apagar**. Elegir un momento a mano, **■ Detener** o arrancar el vals lo apagan. Necesita oír el ritmo (o el TAP); sin ritmo se queda donde está.

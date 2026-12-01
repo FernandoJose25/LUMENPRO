@@ -40,7 +40,7 @@ export function SoundTrack({ hearing }: { hearing: string | null }) {
       }
 
       const feed = hearingRef.current ? getAudioFeed() : null;
-      const loud = feed ? (feed.loudness ?? feed.levels) : null;
+      const loud = feed?.loudness ?? null;
       const sounding = !!loud && BAND_NAMES.some((band) => loud[band] > QUIET);
       if (sounding) quietSince = now;
       const frozen = now - quietSince > FREEZE_MS;

@@ -85,7 +85,8 @@ const COLOR: EffectPreset[] = [
     ["Barrido de color", "El naranja barre las luces y el morado lo tapa.", pixels("wipe", { color: "#ff8800", color2: "#8000ff", speedCpm: 15 })],
     ["Color con los graves", "Un fogonazo de color con cada golpe del bombo; sin golpes, apagadas.", pixels("flash", { color: "#ff0000", source: "bass" })],
     ["Salto de color con los graves", "Con cada golpe del bombo, un fogonazo en otro color. Para la hora loca.", pixels("jump", { source: "bass" })],
-    ["Salto de color reggaetón", "Un fogonazo en otro color en cada golpe del dembow (bombo, caja, bombo, caja). Para el perreo.", pixels("jump", { source: "reggaeton" })],
+    ["Salto de color con la pista", "Con cada golpe de la música (bombo, caja, palmas), todas a otro color; la voz no cuenta. Para el perreo.", pixels("jump", { source: "track" })],
+    ["Salto de color con la voz", "Con cada palabra del que canta, todas a otro color; cuando calla, apagadas.", pixels("jump", { source: "voice" })],
   ]),
 ];
 
@@ -106,11 +107,11 @@ const DIMMER: EffectPreset[] = list("dimmer", ["DIMMER"], [
   ["Golpe de graves", "Un fogonazo con cada golpe del bombo: si el bombo va más rápido, la luz también; sin golpes, apagadas.", { waveform: "pulse", source: "bass" }],
   ["Al azar con los graves", "Con cada golpe del bombo se prenden otras luces, al azar. El clásico de discoteca.", { waveform: "random", source: "bass" }],
   ["Persecución con los graves", "Con cada golpe del bombo, la luz salta a las siguientes.", { waveform: "square", phaseOffsetDeg: 90, source: "bass", beatsPerCycle: 4 }],
-  ["Golpe de caja", "Un fogonazo con cada golpe de caja o de palmas (el «chas» del dembow).", { waveform: "pulse", source: "mid" }],
-  ["Golpe reggaetón", "Un fogonazo en cada golpe del dembow: bum-cha-bum-chá, enganchado al ritmo de la canción. Para el perreo.", { waveform: "pulse", source: "reggaeton" }],
-  ["Al azar reggaetón", "En cada golpe del dembow se prenden otras luces, al azar.", { waveform: "random", source: "reggaeton" }],
-  ["Persecución reggaetón", "En cada golpe del dembow, la luz salta a las siguientes.", { waveform: "square", phaseOffsetDeg: 90, source: "reggaeton", beatsPerCycle: 4 }],
-  ["Brillo con los agudos", "Un destello con cada platillo.", { waveform: "pulse", source: "treble" }],
+  ["Golpe de la pista", "Un fogonazo con cada golpe de la música (bombo, caja, palmas), en graves, medios o agudos; la voz no cuenta. Para el perreo.", { waveform: "pulse", source: "track" }],
+  ["Al azar con la pista", "Con cada golpe de la música se prenden otras luces, al azar; la voz no cuenta.", { waveform: "random", source: "track" }],
+  ["Persecución con la pista", "Con cada golpe de la música, la luz salta a las siguientes.", { waveform: "square", phaseOffsetDeg: 90, source: "track", beatsPerCycle: 4 }],
+  ["Brillo con la voz", "Suben con la voz del que canta y se apagan cuando calla; la música de fondo no cuenta.", { waveform: "pulse", source: "voice" }],
+  ["Persecución con la voz", "Con cada palabra del que canta, la luz salta a las siguientes.", { waveform: "square", phaseOffsetDeg: 90, source: "voice", beatsPerCycle: 4 }],
 ]);
 
 const MOVE: EffectPreset[] = list("move", ["PAN"], [
@@ -164,8 +165,9 @@ const STROBE: EffectPreset[] = list(
     ["Flash al golpe", "Todos los segmentos destellan juntos en cada golpe.", pixels("flash", { color: "#ffffff", ...beat(1) })],
     ["Flash con los graves", "Destellan con cada golpe del bombo; sin golpes, apagados.", pixels("flash", { color: "#ffffff", source: "bass" })],
     ["Cortadora con los graves", "Una pasada rápida con cada golpe del bombo; sin golpes, apagado.", pixels("cutter", { color: "#ffffff", source: "bass" })],
-    ["Cortadora reggaetón", "Una pasada rápida en cada golpe del dembow (bombo, caja, bombo, caja).", pixels("cutter", { color: "#ffffff", source: "reggaeton" })],
-    ["Flash reggaetón", "Todos los segmentos destellan en cada golpe del dembow.", pixels("flash", { color: "#ffffff", source: "reggaeton" })],
+    ["Cortadora con la pista", "Una pasada rápida con cada golpe de la música (bombo, caja, palmas); la voz no cuenta.", pixels("cutter", { color: "#ffffff", source: "track" })],
+    ["Flash con la pista", "Todos los segmentos destellan con cada golpe de la música; la voz no cuenta.", pixels("flash", { color: "#ffffff", source: "track" })],
+    ["Flash con la voz", "Destellan con la voz del que canta; cuando calla, apagados.", pixels("flash", { color: "#ffffff", source: "voice" })],
     ["Chispazos", "Segmentos sueltos que destellan rápido.", pixels("sparkle", { color: "#ffffff", speedCpm: 90 })],
     ["Destellos de colores", "Destellos de colores rápidos.", pixels("confetti", { speedCpm: 120 })],
     ["Mitad y mitad", "Una mitad y la otra, rápido.", pixels("halves", { color: "#ffffff", speedCpm: 120 })],
@@ -221,7 +223,8 @@ export function presetsFor(rig: Rig, groupId: string): EffectPreset[] {
 // 4: otra vez lo de la 3, porque Deshacer podía devolver los pedazos.
 // 5: los que siguen los golpes del bombo y de la caja (hora loca).
 // 6: los del reggaetón (dembow enganchado al ritmo).
-export const CATALOG_VERSION = 6;
+// 7: la pista y la voz en vez del reggaetón, los medios y los agudos.
+export const CATALOG_VERSION = 7;
 
 /** En qué versión del catálogo apareció cada efecto listo nuevo (los demás,
  *  en la 1): al ponerse al día solo llegan los que no estaban. */
@@ -232,23 +235,40 @@ const SINCE: Record<string, number> = {
   "salto de color con los graves": 5,
   "al azar con los graves": 5,
   "persecución con los graves": 5,
-  "golpe de caja": 5,
   "cortadora con los graves": 5,
-  "salto de color reggaetón": 6,
-  "golpe reggaetón": 6,
-  "al azar reggaetón": 6,
-  "persecución reggaetón": 6,
-  "cortadora reggaetón": 6,
-  "flash reggaetón": 6,
+  "salto de color con la pista": 7,
+  "salto de color con la voz": 7,
+  "golpe de la pista": 7,
+  "al azar con la pista": 7,
+  "persecución con la pista": 7,
+  "brillo con la voz": 7,
+  "persecución con la voz": 7,
+  "cortadora con la pista": 7,
+  "flash con la pista": 7,
+  "flash con la voz": 7,
+};
+
+/** Los que siguen a lo que ya no está (el reggaetón, los medios, los
+ *  agudos) y el que los reemplaza. */
+const REPLACED: Record<string, string> = {
+  "golpe reggaetón": "golpe de la pista",
+  "al azar reggaetón": "al azar con la pista",
+  "persecución reggaetón": "persecución con la pista",
+  "salto de color reggaetón": "salto de color con la pista",
+  "cortadora reggaetón": "cortadora con la pista",
+  "flash reggaetón": "flash con la pista",
+  "golpe de caja": "golpe de la pista",
+  "brillo con los agudos": "brillo con la voz",
 };
 
 /** El mismo effect con otro nombre: va al nuevo también en los momentos. */
-const RENAMED = new Set(["colores que corren", "rojo con los graves"]);
+const RENAMED = new Set(["colores que corren", "rojo con los graves", ...Object.keys(REPLACED)]);
 
 /**
  * Effects de antes que eran un pedazo de otro: una onda sobre un solo canal
  * de color (el arcoíris eran tres). Solos no se entienden (la "ola azul"
- * dejaba el verde que había) y el Color fijo los tapaba. Van al de la derecha.
+ * dejaba el verde que había) y el Color fijo los tapaba. Van al de la derecha,
+ * igual que los renombrados y los reemplazados (REPLACED).
  */
 const PIECES: Record<string, string> = {
   "ola roja": "arcoíris",
@@ -265,6 +285,7 @@ const PIECES: Record<string, string> = {
   "arcoíris al ritmo azul": "arcoíris al ritmo",
   "colores que corren": "arcoíris",
   "rojo con los graves": "color con los graves",
+  ...REPLACED,
 };
 
 type Doc = Pick<ShowDoc, "instances" | "definitions" | "groups" | "effects" | "moments" | "livePads" | "phonePads" | "controls" | "timelines">;

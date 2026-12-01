@@ -54,10 +54,11 @@ export interface ChaseStatus {
 }
 
 export interface AudioMessage {
-  levels: { bass: number; mid: number; treble: number };
+  /** Los graves, la pista y la voz (lib/audioInput.ts: AudioFeed.levels). */
+  levels: { bass: number; track: number; voice: number };
   beat: { beats: number; bpm: number } | null;
-  /** Golpes contados por banda: lo que sigue a una banda avanza con ellos. */
-  hits?: { bass: number; mid: number; treble: number };
+  /** Golpes contados (sílabas en la voz): lo que sigue a una parte avanza con ellos. */
+  hits?: { bass: number; track: number; voice: number };
   /** Cómo suena la música: -1 calmada, 0 normal, 1 intensa (piloto automático). */
   intensity?: -1 | 0 | 1 | null;
 }

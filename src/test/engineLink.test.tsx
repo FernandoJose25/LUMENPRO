@@ -51,7 +51,7 @@ describe("Cola de órdenes", () => {
   it("del audio solo importa lo último", () => {
     const audio = (bass: number): EngineMessage => ({
       type: "audio",
-      audio: { levels: { bass, mid: 0, treble: 0 }, beat: null },
+      audio: { levels: { bass, track: 0, voice: 0 }, beat: null },
     });
     expect(queue(audio(0.1), { type: "master", value: 5 }, audio(0.9))).toEqual([{ type: "master", value: 5 }, audio(0.9)]);
   });

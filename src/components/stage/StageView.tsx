@@ -300,7 +300,8 @@ function PreviewBar({ preview }: { preview: Preview }) {
           Vista previa
         </Button>
         <p className="text-[11px] text-text-secondary">
-          {preview.error ?? "Prueba aquí sin que cambien las luces, y si te gusta, mándalo."}
+          {preview.error ??
+            "Lo que tocas aquí va directo a las luces. Con Vista previa lo pruebas solo en la pantalla y, si te gusta, lo mandas."}
         </p>
       </div>
     );

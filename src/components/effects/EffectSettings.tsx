@@ -17,20 +17,19 @@ import { CHANNEL_TYPE_LABELS, COLOR_CHANNEL_TYPES } from "@/types/fixture";
 
 const BEATS = [0.5, 1, 2, 4, 8];
 
-/** Qué golpes son los de cada banda, para elegir sin adivinar. */
-const BAND_HITS: Partial<Record<EffectSource, string>> = {
-  bass: "del bombo",
-  mid: "de caja, palmas o voces",
-  treble: "de platillo",
-  reggaeton: "del dembow (bombo, caja, bombo, caja)",
+/** Lo que sigue cada parte de la música, para elegir sin adivinar. */
+const PART_TEXT: Partial<Record<EffectSource, string>> = {
+  bass: "Cada «pum» del bombo es un fogonazo y lo hace avanzar: con golpes más seguidos va más rápido; sin golpes, apagado.",
+  track:
+    "Cada golpe de la música (bombo, caja, palmas, en graves, medios o agudos) es un fogonazo y lo hace avanzar; la voz no cuenta. Sin golpes, apagado.",
+  voice: "Sube con la voz del que canta y se apaga cuando calla; cada palabra lo hace avanzar. La música de fondo no cuenta.",
 };
 
 /** Al lado de cada opción de "Sigue a". */
 const SOURCE_HINTS: Partial<Record<EffectSource, string>> = {
-  bass: "golpes del bombo",
-  mid: "golpes de caja, palmas o voces",
-  treble: "golpes de platillo",
-  reggaeton: "bum-cha-bum-chá, al ritmo",
+  bass: "cada «pum» del bombo",
+  track: "los golpes de la música, sin la voz",
+  voice: "el que canta, sin la pista",
 };
 
 /**
@@ -70,8 +69,9 @@ export function EffectSettings({
   const pattern = effect.pattern ?? "rainbow";
   const ownColors = pixels && !PIXEL_USES_COLOR.includes(pattern);
   const waveOnColor = effect.kind === "wave" && COLOR_CHANNEL_TYPES.includes(effect.channelType);
-  // Sigue los golpes de una parte de la música.
-  const band = Boolean(BAND_HITS[effect.source]);
+  // Sigue una parte de la música (el bombo, la pista o la voz).
+  const band = Boolean(PART_TEXT[effect.source]);
+  const step = effect.source === "voice" ? ["palabra", "palabras"] : ["golpe", "golpes"];
   // Con golpes, los que recorren las luces avanzan; un fogonazo parejo o un
   // vúmetro no tienen vueltas que elegir (show-engine: `walks`, `uses_level`).
   const steps =
@@ -162,10 +162,10 @@ export function EffectSettings({
       {band ? (
         <p>
           {effect.kind === "figure"
-            ? `La figura crece con cada golpe ${BAND_HITS[effect.source]} y baja despacio; sin golpes, quieta en el centro.`
-            : effect.source === "reggaeton"
-              ? `Un fogonazo en cada golpe ${BAND_HITS.reggaeton}, enganchado al ritmo de la canción aunque la mezcla esté cargada; cada golpe también lo hace avanzar. Sin ritmo o sin música, apagado.`
-              : `Cada golpe ${BAND_HITS[effect.source]} es un fogonazo y lo hace avanzar: con golpes más seguidos va más rápido; sin golpes, apagado.`}
+            ? effect.source === "voice"
+              ? "La figura crece con la voz del que canta y baja despacio; cuando calla, quieta en el centro."
+              : `La figura crece con cada golpe ${effect.source === "bass" ? "del bombo" : "de la música"} y baja despacio; sin golpes, quieta en el centro.`
+            : PART_TEXT[effect.source]}
         </p>
       ) : null}
       {effect.source === "clock" || (band && effect.kind === "figure") ? (
@@ -188,7 +188,7 @@ export function EffectSettings({
                 aria-pressed={effect.beatsPerCycle === beats}
                 onClick={() => updateEffect(effect.id, { beatsPerCycle: beats })}
               >
-                {beats === 0.5 ? "½" : beats} {beats > 1 ? "golpes" : "golpe"}
+                {beats === 0.5 ? "½" : beats} {beats > 1 ? step[1] : step[0]}
               </Button>
             ))}
           </div>

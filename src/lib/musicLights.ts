@@ -3,7 +3,7 @@ import { useFixtureStore } from "@/lib/fixtureStore";
 import { readSetting, writeSetting } from "@/lib/settings";
 
 export interface MusicLights {
-  /** Algún efecto prendido sigue la música (ritmo, graves, medios o agudos). */
+  /** Algún efecto prendido sigue la música (ritmo, graves, pista o voz). */
   following: boolean;
   /** El momento que pone las luces a seguir la música («Hora loca con música»
    *  en la plantilla), si hay uno. */

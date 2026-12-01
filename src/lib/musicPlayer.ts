@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFixtureStore } from "@/lib/fixtureStore";
-import { BAND_NAMES, listen, setSongFeed, type AudioFeed, type Band, type Session } from "@/lib/audioInput";
+import { BAND_NAMES, CUES, listen, setSongFeed, type AudioFeed, type Band, type Cue, type Session } from "@/lib/audioInput";
 import { beatsAt, type BeatGrid } from "@/lib/beatGrid";
 import { songUrl } from "@/lib/songs";
 import { songOutput } from "@/lib/timelineAudio";
@@ -35,8 +35,8 @@ const pulse = (beats: number) => Math.exp(-6 * (beats - Math.floor(beats)));
 
 /**
  * Lo que oyen las luces mientras suena una canción de la laptop: el golpe
- * sale del análisis (exacto desde el primer compás) y los graves, medios y
- * agudos de la canción misma, sin micrófono.
+ * sale del análisis (exacto desde el primer compás) y los graves, la pista y
+ * la voz de la canción misma, sin micrófono.
  */
 function songFeed(audio: SinkAudio, grid: BeatGrid | null): { feed: AudioFeed; stop: () => void } {
   const beats = () => (grid ? beatsAt(grid, audio.currentTime * 1000) : null);
@@ -48,21 +48,23 @@ function songFeed(audio: SinkAudio, grid: BeatGrid | null): { feed: AudioFeed; s
     session = null;
   }
   const heard = session;
+  // Sin poder oírla, el golpe del análisis hace de bombo.
+  const beatPulse = () => {
+    const b = beats();
+    return b === null || b < 0 ? 0 : pulse(b);
+  };
   const feed: AudioFeed = {
-    get levels(): Record<Band, number> {
+    get levels(): Record<Cue, number> {
       if (heard) return heard.feed.levels;
-      // Sin poder oírla, el golpe del análisis hace de bombo.
-      const b = beats();
-      const p = b === null || b < 0 ? 0 : pulse(b);
-      return Object.fromEntries(BAND_NAMES.map((band) => [band, p])) as Record<Band, number>;
+      return Object.fromEntries(CUES.map((cue) => [cue, beatPulse()])) as Record<Cue, number>;
     },
     get loudness(): Record<Band, number> {
-      return heard?.feed.loudness ?? this.levels;
+      return heard?.feed.loudness ?? (Object.fromEntries(BAND_NAMES.map((band) => [band, beatPulse()])) as Record<Band, number>);
     },
-    get hits(): Record<Band, number> | undefined {
+    get hits(): Record<Cue, number> | undefined {
       if (heard) return heard.feed.hits;
       const b = beats();
-      return b === null || b < 0 ? undefined : (Object.fromEntries(BAND_NAMES.map((band) => [band, b])) as Record<Band, number>);
+      return b === null || b < 0 ? undefined : (Object.fromEntries(CUES.map((cue) => [cue, b])) as Record<Cue, number>);
     },
     beats: () => {
       const b = beats();

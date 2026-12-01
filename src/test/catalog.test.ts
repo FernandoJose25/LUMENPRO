@@ -74,6 +74,35 @@ describe("Puesta al día de los effects", () => {
     expect(next.effects.map((fx) => fx.name)).not.toContain("PAR: policía");
   });
 
+  it("los del reggaetón, la caja y los agudos pasan a los de la pista y la voz, en momentos y botones", () => {
+    let n = 0;
+    const show = { ...oldShow(), ...catalogUpdate(oldShow(), (prefix) => `${prefix}-${++n}`)! };
+    const flash = { ...wave("flash", "PAR: flash reggaetón", "RED"), kind: "pixels" as const, source: "track" as const };
+    const before = {
+      ...show,
+      effects: [
+        ...show.effects.filter((fx) => !/pista|voz/.test(fx.name)),
+        { ...wave("golpe", "PAR: golpe reggaetón", "DIMMER"), source: "track" as const },
+        { ...wave("caja", "PAR: golpe de caja", "DIMMER"), source: "voice" as const },
+        { ...wave("agudos", "PAR: brillo con los agudos", "DIMMER"), source: "voice" as const },
+        flash,
+      ],
+      moments: [moment("perreo", ["golpe", "flash"]), moment("discurso", ["agudos"])],
+      livePads: [{ id: "p", label: "Perreo", size: 1 as const, action: { do: "effect" as const, id: "caja" } }],
+    };
+    const next = catalogUpdate(before, (prefix) => `${prefix}-${++n}`, 6)!;
+    const byName = (name: string) => next.effects.find((fx) => fx.name === name)!;
+    const names = next.effects.map((fx) => fx.name);
+    for (const gone of ["PAR: golpe reggaetón", "PAR: golpe de caja", "PAR: brillo con los agudos", "PAR: flash reggaetón"]) {
+      expect(names).not.toContain(gone);
+    }
+    expect(byName("PAR: golpe de la pista")).toMatchObject({ source: "track", waveform: "pulse" });
+    expect(next.moments[0].effectIds).toEqual([byName("PAR: golpe de la pista").id, byName("PAR: flash con la pista").id]);
+    expect(next.moments[1].effectIds).toEqual([byName("PAR: brillo con la voz").id]);
+    expect(next.livePads[0].action).toEqual({ do: "effect", id: byName("PAR: golpe de la pista").id });
+    expect(names).toEqual(expect.arrayContaining(["PAR: persecución con la voz", "PAR: al azar con la pista"]));
+  });
+
   it("al día, no cambia nada", () => {
     let n = 0;
     const once = catalogUpdate(oldShow(), (prefix) => `${prefix}-${++n}`)!;

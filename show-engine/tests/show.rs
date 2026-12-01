@@ -405,7 +405,7 @@ fn levels_drive_the_effect_and_without_music_it_stays_at_its_minimum() {
     music(&mut r, "bass");
     r.run(300.0);
     assert_eq!(r.live("p1", "red"), 0, "sin escuchar, en su mínimo");
-    r.send(json!({ "type": "audio", "audio": { "levels": { "bass": 0.5, "mid": 0, "treble": 0 }, "beat": null } }));
+    r.send(json!({ "type": "audio", "audio": { "levels": { "bass": 0.5, "track": 0, "voice": 0 }, "beat": null } }));
     r.run(20.0);
     assert_eq!(r.live("p1", "red"), 100);
     // Se dejó de escuchar (o la ventana no manda nada): silencio.
@@ -423,8 +423,8 @@ fn following_the_bass_each_hit_flashes_and_moves_the_wave_to_the_next_lights() {
     r.reset();
     r.send(json!({ "type": "startEffect", "id": "fx" }));
     let hit = |r: &mut Rig, punch: f64, hits: f64| {
-        r.send(json!({ "type": "audio", "audio": { "levels": { "bass": punch, "mid": 0, "treble": 0 }, "beat": null,
-                                                   "hits": { "bass": hits, "mid": 0, "treble": 0 } } }));
+        r.send(json!({ "type": "audio", "audio": { "levels": { "bass": punch, "track": 0, "voice": 0 }, "beat": null,
+                                                   "hits": { "bass": hits, "track": 0, "voice": 0 } } }));
         r.run(20.0);
     };
     hit(&mut r, 1.0, 0.0);
@@ -459,63 +459,23 @@ fn a_strobe_with_its_own_colour_stays_on_with_a_colour_effect_and_takes_its_colo
     assert_eq!((r.live("p2", "red"), r.live("p2", "green"), r.live("p2", "blue")), (0, 255, 255));
 }
 
-/// Música con ritmo: el golpe del ritmo en `beats` y golpes en las bandas.
-fn groove(r: &mut Rig, beats: f64, mid_hits: f64) {
-    r.send(json!({ "type": "audio", "audio": {
-        "levels": { "bass": 1.0, "mid": 0, "treble": 0 }, "beat": { "beats": beats, "bpm": 60 },
-        "hits": { "bass": 0, "mid": mid_hits, "treble": 0 } } }));
-}
-
 #[test]
-fn reggaeton_flashes_on_the_dembow_kick_snare_kick_snare_and_goes_dark_without_music() {
-    let mut r = Rig::new();
-    music(&mut r, "reggaeton");
-    // A 60 BPM, un tiempo por segundo; el dembow cae en 0, ¾, 1 y 1½.
-    let level_at = |r: &mut Rig, beats: f64| {
-        groove(r, beats, 0.0);
-        r.run(1.0);
-        r.live("p1", "red")
-    };
-    for on in [4.0, 4.75, 5.0, 5.5] {
-        assert!(level_at(&mut r, on + 0.01) > 180, "golpe en {on}");
+fn the_track_and_the_voice_each_follow_their_own_and_old_sources_move_to_them() {
+    // Un show de antes: medios y agudos pasan a la voz; el reggaetón, a la pista.
+    for (old, now) in [("track", "track"), ("voice", "voice"), ("mid", "voice"), ("treble", "voice"), ("reggaeton", "track")] {
+        let mut r = Rig::new();
+        music(&mut r, old);
+        r.send(json!({ "type": "audio", "audio": { "levels": { "bass": 1.0, "track": 0.25, "voice": 0.75 }, "beat": null } }));
+        r.run(20.0);
+        let expected = if now == "track" { 50 } else { 150 };
+        assert_eq!(r.live("p1", "red"), expected, "{old} sigue a {now}");
     }
-    for off in [4.45, 5.4, 5.9] {
-        assert!(level_at(&mut r, off) < 20, "a oscuras en {off}");
-    }
-    // Sin golpes en ningún lado, aunque el ritmo siga contando: a oscuras.
-    r.send(json!({ "type": "audio", "audio": {
-        "levels": { "bass": 0, "mid": 0, "treble": 0 }, "beat": { "beats": 8.0, "bpm": 60 }, "hits": null } }));
-    r.run(2000.0);
-    assert_eq!(r.live("p1", "red"), 0);
-}
-
-#[test]
-fn reggaeton_finds_which_beat_of_the_pair_has_the_snare() {
-    let mut r = Rig::new();
-    music(&mut r, "reggaeton");
-    // La caja suena en 1¾ y 2½ de cada par (corrida un tiempo): los golpes de
-    // los medios lo dicen.
-    let mut mid = 0.0;
-    for cell in 0..12 {
-        for snare in [1.75, 2.5] {
-            mid += 1.0;
-            groove(&mut r, cell as f64 * 2.0 + snare + 0.06, mid);
-            r.run(20.0);
-        }
-    }
-    groove(&mut r, 41.76, mid);
-    r.run(1.0);
-    assert!(r.live("p1", "red") > 180, "la caja, en su lugar");
-    // Sin corregir, aquí habría caja.
-    groove(&mut r, 40.76, mid);
-    r.run(1.0);
-    assert!(r.live("p1", "red") < 60, "donde no hay caja, apagándose");
 }
 
 /// Música con ritmo (60 BPM) y su intensidad: -1 calmada, 0 normal, 1 intensa.
 fn pilot(r: &mut Rig, beats: f64, intensity: i8) {
     r.send(json!({ "type": "audio", "audio": {
-        "levels": { "bass": 0, "mid": 0, "treble": 0 }, "beat": { "beats": beats, "bpm": 60 }, "intensity": intensity } }));
+        "levels": { "bass": 0, "track": 0, "voice": 0 }, "beat": { "beats": beats, "bpm": 60 }, "intensity": intensity } }));
     r.run(1.0);
 }
 
@@ -579,7 +539,7 @@ fn the_autopilot_changes_after_32_beats_in_the_same_moment_and_stays_put_without
 fn the_beat_clock_keeps_counting_a_while_if_the_window_hangs() {
     let mut r = Rig::new();
     music(&mut r, "beat");
-    r.send(json!({ "type": "audio", "audio": { "levels": { "bass": 0, "mid": 0, "treble": 0 },
+    r.send(json!({ "type": "audio", "audio": { "levels": { "bass": 0, "track": 0, "voice": 0 },
                                                "beat": { "beats": 8.0, "bpm": 120 } } }));
     r.run(250.0); // medio golpe a 120 BPM
     assert_eq!(r.live("p1", "red"), 100);
@@ -1131,7 +1091,7 @@ fn following_the_bass_the_figure_grows_with_it() {
     r.send(json!({ "type": "startEffect", "id": "fig" }));
     for (bass, radius) in [(1.0, 20.0), (0.25, 5.0)] {
         for _ in 0..80 {
-            r.send(json!({ "type": "audio", "audio": { "levels": { "bass": bass, "mid": 0, "treble": 0 }, "beat": null } }));
+            r.send(json!({ "type": "audio", "audio": { "levels": { "bass": bass, "track": 0, "voice": 0 }, "beat": null } }));
             r.run(20.0);
         }
         let (pan, tilt) = aim(&r, 1);
@@ -1651,7 +1611,7 @@ fn with_a_tapped_tempo_the_bass_effects_beat_like_a_kick_and_letting_go_silences
 fn the_tapped_tempo_wins_over_what_the_microphone_hears() {
     let mut r = Rig::new();
     music(&mut r, "beat");
-    r.send(json!({ "type": "audio", "audio": { "levels": { "bass": 0, "mid": 0, "treble": 0 },
+    r.send(json!({ "type": "audio", "audio": { "levels": { "bass": 0, "track": 0, "voice": 0 },
                                                "beat": { "beats": 8.25, "bpm": 60 } } }));
     r.run(20.0);
     tap_120(&mut r);
@@ -1723,7 +1683,7 @@ fn what_follows_the_music_keeps_its_tempo_at_any_speed() {
     let mut r = Rig::new();
     music(&mut r, "beat");
     r.send(json!({ "type": "speed", "value": 400 }));
-    r.send(json!({ "type": "audio", "audio": { "levels": { "bass": 0, "mid": 0, "treble": 0 },
+    r.send(json!({ "type": "audio", "audio": { "levels": { "bass": 0, "track": 0, "voice": 0 },
                                                "beat": { "beats": 8.25, "bpm": 60 } } }));
     r.run(250.0);
     assert_eq!(r.live("p1", "red"), 100);
@@ -1983,7 +1943,7 @@ fn the_meter_fills_with_the_bass_green_at_the_bottom_red_at_the_top() {
     let mut r = Rig::new();
     led_bar(&mut r, "meter", json!({ "source": "bass" }));
     assert_eq!(pixel(&r, 0), [0, 0, 0], "sin música, vacía");
-    r.send(json!({ "type": "audio", "audio": { "levels": { "bass": 1.0, "mid": 0, "treble": 0 }, "beat": null } }));
+    r.send(json!({ "type": "audio", "audio": { "levels": { "bass": 1.0, "track": 0, "voice": 0 }, "beat": null } }));
     r.run(20.0);
     let (bottom, top) = (pixel(&r, 0), pixel(&r, 3));
     assert!(bottom[1] > bottom[0], "abajo verde: {bottom:?}");
@@ -1997,8 +1957,8 @@ fn a_cutter_on_the_bass_steps_with_each_hit_and_goes_dark_between_hits() {
     led_bar(&mut r, "cutter", json!({ "color": "#ffffff", "speedCpm": 60, "source": "bass", "beatsPerCycle": 4 }));
     let lit = |r: &Rig| (0..4).filter(|&n| pixel(r, n) == [255, 255, 255]).collect::<Vec<_>>();
     let hit = |r: &mut Rig, punch: f64, hits: f64| {
-        r.send(json!({ "type": "audio", "audio": { "levels": { "bass": punch, "mid": 0, "treble": 0 }, "beat": null,
-                                                   "hits": { "bass": hits, "mid": 0, "treble": 0 } } }));
+        r.send(json!({ "type": "audio", "audio": { "levels": { "bass": punch, "track": 0, "voice": 0 }, "beat": null,
+                                                   "hits": { "bass": hits, "track": 0, "voice": 0 } } }));
         r.run(20.0);
     };
     hit(&mut r, 1.0, 1.0);

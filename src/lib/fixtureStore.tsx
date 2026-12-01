@@ -4,7 +4,7 @@ import type { Scene } from "@/types/scene";
 import type { Group } from "@/types/group";
 import { GROUP_COLORS } from "@/types/group";
 import type { Chase, ChaseStep } from "@/types/chase";
-import type { Effect } from "@/types/effect";
+import { OLD_SOURCES, type Effect } from "@/types/effect";
 import type { Moment } from "@/types/moment";
 import type { Timeline } from "@/types/timeline";
 import type { PlaylistSong } from "@/types/music";
@@ -282,7 +282,7 @@ function restoreState(parsed: Partial<FixtureStoreState>): FixtureStoreState {
       // La plantilla de la 0.2 dejaba el golpe de graves en 40: sin música se
       // veía un brillo. Si nadie lo tocó, queda apagado como la de ahora.
       ...(fx.source === "bass" && fx.min === 40 && fx.max === 255 && fx.name.endsWith(": golpe de graves") ? { min: 0 } : {}),
-      source: fx.source ?? "clock",
+      source: OLD_SOURCES[fx.source] ?? fx.source ?? "clock",
       beatsPerCycle: fx.beatsPerCycle ?? 1,
       kind: fx.kind ?? "wave",
       figure: fx.figure ?? "circle",
