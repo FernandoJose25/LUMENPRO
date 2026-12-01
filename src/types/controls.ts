@@ -1,6 +1,6 @@
 import type { ChannelType } from "@/types/fixture";
 
-/** Lo que hace un botón de Live, del celular o de un controlador MIDI. Lo
+/** Lo que hace un botón del Escenario, del celular o de un controlador MIDI. Lo
  *  ejecuta el motor (show-engine, `Show::act`). */
 export type Action =
   | { do: "next" | "prev" | "stop" | "blackout" | "strobe" | "master" | "tap" | "speed" }

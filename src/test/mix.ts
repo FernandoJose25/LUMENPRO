@@ -113,6 +113,11 @@ export interface MixOptions {
   phrases?: [number, number][];
   /** Partes que no suenan. */
   without?: ("kick" | "snare" | "hats" | "chords" | "bass")[];
+  /** Ratos en que la pista calla y solo queda la voz (s). */
+  tacet?: [number, number][];
+  /** Cómo canta: sus notas (Hz), con autotune (la nota clavada, sin vibrato
+   *  ni deslizarse) y con un estribillo (las mismas sílabas cada compás). */
+  singer?: { f0s?: number[]; tuned?: boolean; hook?: boolean; rap?: boolean; coro?: boolean; echo?: boolean };
 }
 
 /** Las vocales: dónde están sus formantes (Hz). */
@@ -130,7 +135,16 @@ const VOWELS = [
  * poco abiertos) y una voz al centro que canta sílabas sueltas, fuera de la
  * grilla, con vibrato.
  */
-export function reggaeton({ seconds = 16, bpm = 95, voice = true, mono = false, phrases = [[5, 9], [11, 14.5]], without = [] }: MixOptions = {}): Mix {
+export function reggaeton({
+  seconds = 16,
+  bpm = 95,
+  voice = true,
+  mono = false,
+  phrases = [[5, 9], [11, 14.5]],
+  without = [],
+  tacet = [],
+  singer = {},
+}: MixOptions = {}): Mix {
   const n = Math.round(seconds * RATE);
   const left = new Float64Array(n);
   const right = new Float64Array(n);
@@ -217,35 +231,100 @@ export function reggaeton({ seconds = 16, bpm = 95, voice = true, mono = false, 
     right[i] += mono ? l : r;
   }
 
+  for (const [from, to] of tacet) {
+    left.fill(0, Math.round(from * RATE), Math.min(n, Math.round(to * RATE)));
+    right.fill(0, Math.round(from * RATE), Math.min(n, Math.round(to * RATE)));
+  }
+
   const syllables: Mix["syllables"] = [];
   if (voice) {
+    const f0s = singer.f0s ?? [175, 190, 210, 230, 250];
+    /** Con estribillo, de qué sílaba del primer compás es copia. */
+    const copyOf = new Map<Mix["syllables"][number], Mix["syllables"][number]>();
     for (const [from, to] of phrases) {
-      for (let at = from; at < to; ) {
-        const length = 0.14 + rand() * 0.18;
-        syllables.push({ at, length });
-        at += length + 0.03 + rand() * 0.09;
+      const end = singer.hook ? Math.min(to, from + bar) : to;
+      const first: Mix["syllables"] = [];
+      for (let at = from; at < end; ) {
+        // Rapeando, sílabas cortas y casi pegadas.
+        const length = singer.rap ? 0.07 + rand() * 0.08 : 0.14 + rand() * 0.18;
+        first.push({ at, length });
+        at += length + (singer.rap ? 0.015 + rand() * 0.045 : 0.03 + rand() * 0.09);
+      }
+      syllables.push(...first);
+      for (let loop = 1; singer.hook && from + loop * bar < to; loop++) {
+        for (const s of first) {
+          const again = { ...s, at: s.at + loop * bar };
+          if (again.at + again.length > to) break;
+          syllables.push(again);
+          copyOf.set(again, s);
+        }
       }
     }
+    const vowels = new Map<Mix["syllables"][number], number[]>();
     for (const syllable of syllables) {
       const { at, length } = syllable;
-      const f0 = (syllable.f0 = [175, 190, 210, 230, 250][Math.floor(rand() * 5)]);
-      const vowel = VOWELS[Math.floor(rand() * VOWELS.length)];
-      const glide = (rand() - 0.5) * 0.06;
+      const original = copyOf.get(syllable);
+      const f0 = (syllable.f0 = original ? original.f0! : f0s[Math.floor(rand() * f0s.length)]);
+      const vowel = original ? vowels.get(original)! : VOWELS[Math.floor(rand() * VOWELS.length)];
+      vowels.set(syllable, vowel);
+      // El autotune clava la nota: ni se desliza ni tiene vibrato. Rapeando,
+      // la voz sube y baja como al hablar, sin vibrato.
+      const glide = (singer.tuned ? 0 : singer.rap ? 4 : 1) * (rand() - 0.5) * 0.06;
+      const vibrato = singer.tuned || singer.rap ? 0 : 0.012;
       const gain = (f: number) => vowel.reduce((sum, formant, i) => sum + [1, 0.6, 0.25][i] * Math.exp(-(((f - formant) / (80 + formant * 0.1)) ** 2)), 0.02);
-      // Los formantes de cada armónico, una vez por sílaba.
-      const gains = Array.from({ length: Math.ceil(4500 / f0) - 1 }, (_, i) => gain((i + 1) * f0));
-      let phase = 0;
-      add(at, length + 0.04, (d) => {
-        const env = Math.min(1, d / 0.015) * Math.min(1, Math.max(0, (length + 0.04 - d) / 0.04));
-        phase += (2 * Math.PI * f0 * (1 + glide * (d / length) + 0.012 * Math.sin(2 * Math.PI * 5.5 * d))) / RATE;
-        let x = 0;
-        for (let h = 1; h <= gains.length; h++) x += gains[h - 1] * Math.sin(h * phase);
-        x *= 0.1 * env;
-        return [x, x];
-      });
+      /** Una voz que canta la sílaba: su nota, cuándo entra, a qué lado y qué tan fuerte. */
+      const sing = (note: number, delay: number, [toLeft, toRight]: [number, number], level: number) => {
+        // Los formantes de cada armónico, una vez por sílaba.
+        const gains = Array.from({ length: Math.ceil(4500 / note) - 1 }, (_, i) => gain((i + 1) * note));
+        let phase = 0;
+        add(at + delay, length + 0.04, (d) => {
+          const env = Math.min(1, d / 0.015) * Math.min(1, Math.max(0, (length + 0.04 - d) / 0.04));
+          phase += (2 * Math.PI * note * (1 + glide * (d / length) + vibrato * Math.sin(2 * Math.PI * 5.5 * d))) / RATE;
+          let x = 0;
+          for (let h = 1; h <= gains.length; h++) x += gains[h - 1] * Math.sin(h * phase);
+          x *= 0.1 * level * env;
+          return [toLeft * x, toRight * x];
+        });
+      };
+      sing(f0, 0, [1, 1], 1);
+      // El coro: la misma voz grabada otra vez (un poco desafinada y tarde) y
+      // otra una tercera arriba, abiertas a los lados.
+      if (singer.coro) {
+        sing(f0 * 1.007, 0.012, [0.9, 0.4], 0.7);
+        sing(f0 * 1.26, 0.008, [0.4, 0.9], 0.6);
+      }
+      // El eco de la voz, a los costados: a la izquierda medio tiempo después
+      // y a la derecha un tiempo después, más bajo.
+      if (singer.echo) {
+        sing(f0, beat / 2, [0.35, 0], 1);
+        sing(f0, beat, [0, 0.15], 1);
+      }
     }
   }
   return { left, right, kicks, snares, syllables };
+}
+
+/** Lo que hace el DJ: la segunda canción entra en `at` (s) y en `fade` s
+ *  reemplaza a la primera. */
+export function djMix(first: Mix, second: Mix, at: number, fade = 1): Mix {
+  const start = Math.round(at * RATE);
+  const n = start + second.left.length;
+  const left = new Float64Array(n);
+  const right = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = Math.min(1, Math.max(0, (i - start) / (fade * RATE)));
+    const j = i - start;
+    left[i] = (1 - x) * (first.left[i] ?? 0) + (j >= 0 ? x * second.left[j] : 0);
+    right[i] = (1 - x) * (first.right[i] ?? 0) + (j >= 0 ? x * second.right[j] : 0);
+  }
+  const until = at + fade / 2;
+  return {
+    left,
+    right,
+    kicks: [...first.kicks.filter((t) => t < until), ...second.kicks.map((t) => t + at).filter((t) => t >= until)],
+    snares: [...first.snares.filter((t) => t < until), ...second.snares.map((t) => t + at).filter((t) => t >= until)],
+    syllables: [...first.syllables.filter((s) => s.at < at), ...second.syllables.map((s) => ({ ...s, at: s.at + at }))],
+  };
 }
 
 export interface Heard {

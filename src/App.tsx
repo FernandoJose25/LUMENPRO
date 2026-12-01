@@ -11,7 +11,6 @@ import { EffectsView } from "@/components/effects/EffectsView";
 import { PalettesView } from "@/components/palettes/PalettesView";
 import { MidiView } from "@/components/midi/MidiView";
 import { AudioView } from "@/components/audio/AudioView";
-import { LiveView } from "@/components/live/LiveView";
 import { DmxOutputView } from "@/components/dmx/DmxOutputView";
 import { UniversesView } from "@/components/dmx/UniversesView";
 import { MomentsView } from "@/components/moments/MomentsView";
@@ -90,7 +89,6 @@ function AppShell() {
         <Sidebar active={section} onSelect={setSection} />
 
         {section === "Dashboard" ? <DashboardView /> : null}
-        {section === "Live" ? <LiveView /> : null}
         {section === "Momentos" ? <MomentsView /> : null}
         {section === "Línea de tiempo" ? <TimelineView /> : null}
         {section === "Música" ? <MusicView music={music} links={links} lights={lights} audio={audio} /> : null}

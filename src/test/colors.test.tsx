@@ -38,11 +38,12 @@ const par1 = (engine: Engine) => engine.state.show.frame(1).slice(33, 36);
 describe("Color fijo", () => {
   it("tapa los colores del momento y de sus effects, y al soltarlo vuelven", async () => {
     const { user, engine } = await withTemplate();
-    await user.click(screen.getByRole("button", { name: "Live" }));
+    await user.click(screen.getByRole("button", { name: "Escenario" }));
     await user.click(within(screen.getByRole("region", { name: "Momentos" })).getByRole("button", { name: /^Hora loca$/ }));
     await waitFor(() => expect(playback(engine).runningEffectIds.length).toBeGreaterThan(0));
 
     const colors = within(screen.getByRole("region", { name: "Color fijo" }));
+    await user.click(colors.getByRole("button", { name: "Color fijo para PAR" }));
     await user.click(colors.getByRole("button", { name: "PAR: Rojo" }));
     await waitFor(() => expect(colors.getByRole("button", { name: "PAR: Rojo" })).toHaveAttribute("aria-pressed", "true"));
     expect(par1(engine)).toEqual([255, 0, 0]);
@@ -227,7 +228,7 @@ describe("Lo que se mueve solo", () => {
     const { user, engine } = await withTemplate();
     const top = () => within(screen.getByRole("banner"));
     expect(top().queryByRole("button", { name: "■ Detener" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Live" }));
+    await user.click(screen.getByRole("button", { name: "Escenario" }));
     await user.click(within(screen.getByRole("region", { name: "Momentos" })).getByRole("button", { name: /^Hora loca$/ }));
     await waitFor(() => expect(top().getByText(/efectos/)).toHaveTextContent("del momento «Hora loca»"), { timeout: 4000 });
     await user.click(screen.getByRole("button", { name: "Dashboard" }));
@@ -292,26 +293,28 @@ describe("Luces en la misma dirección", () => {
   });
 });
 
-describe("Live", () => {
+describe("Escenario en vivo", () => {
   it("los faders de un grupo muestran lo que tienen las luces, también al volver", async () => {
     const { user } = await withTemplate();
-    await user.click(screen.getByRole("button", { name: "Live" }));
+    await user.click(screen.getByRole("button", { name: "Escenario" }));
     await user.click(within(screen.getByRole("region", { name: "Momentos" })).getByRole("button", { name: "Fotos" }));
+    await user.click(screen.getByRole("tab", { name: "Grupos" }));
     // Fotos pone los PAR en blanco: el verde ya está arriba.
-    const groups = () => within(screen.getByText("GROUPS — MASTER").closest("section, div")!.parentElement!);
-    const green = () => groups().getAllByRole("slider", { name: "Green" })[0];
+    const groups = () => within(screen.getByRole("region", { name: "Grupo PAR" }));
+    const green = () => groups().getByRole("slider", { name: "Green" });
     await waitFor(() => expect(green()).toHaveAttribute("aria-valuenow", "255"), { timeout: 4000 }); // Fotos tarda 1 s
     fireEvent.change(green().parentElement!.querySelector("input")!, { target: { value: "0" } });
     await waitFor(() => expect(green()).toHaveAttribute("aria-valuenow", "0"));
+    await user.click(screen.getByRole("button", { name: "Dashboard" }));
     await user.click(screen.getByRole("button", { name: "Escenario" }));
-    await user.click(screen.getByRole("button", { name: "Live" }));
     expect(green()).toHaveAttribute("aria-valuenow", "0");
   });
 
   it("lo que se cambió en vivo se guarda en el momento", async () => {
     const { user, engine } = await withTemplate();
-    await user.click(screen.getByRole("button", { name: "Live" }));
+    await user.click(screen.getByRole("button", { name: "Escenario" }));
     await user.click(within(screen.getByRole("region", { name: "Momentos" })).getByRole("button", { name: "Fotos" }));
+    await user.click(within(screen.getByRole("region", { name: "Color fijo" })).getByRole("button", { name: "Color fijo para PAR" }));
     await user.click(within(screen.getByRole("region", { name: "Color fijo" })).getByRole("button", { name: "PAR: Rojo" }));
     await waitFor(() => expect(playback(engine).heldColors).not.toEqual({}));
     await user.click(screen.getByRole("button", { name: "Guardar cambios en «Fotos»" }));
@@ -360,9 +363,10 @@ describe("Shows de la 0.2", () => {
 describe("Color fijo en las cabezas", () => {
   it("la rueda va al color elegido y con Estrobo destellan en ese color", async () => {
     const { user, engine } = await withTemplate();
-    await user.click(screen.getByRole("button", { name: "Live" }));
+    await user.click(screen.getByRole("button", { name: "Escenario" }));
     await user.click(within(screen.getByRole("region", { name: "Momentos" })).getByRole("button", { name: /^Hora loca$/ }));
     const colors = within(screen.getByRole("region", { name: "Color fijo" }));
+    await user.click(colors.getByRole("button", { name: "Color fijo para Cabezas" }));
     await user.click(colors.getByRole("button", { name: "Cabezas: Rojo" }));
     await waitFor(() => expect(engine.state.show.frame(1)[7]).toBe(67)); // canal 8: rueda en "Rojo"
     await user.click(screen.getAllByRole("button", { name: "Estrobo" })[0]);

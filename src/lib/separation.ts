@@ -12,9 +12,11 @@
  *   esto no ayuda y se confía en lo demás.
  * - La voz es afinada: armónicos que sobresalen. El ruido de la caja, de los
  *   platillos o de un riser no.
+ * - Cuando nada se repite (canta sola, o tan fuerte que tapa la pista) solo
+ *   es voz una nota que se lleva casi todo y sigue en su lugar 20 ms después.
  *
  * Los golpes de la pista son las subidas de golpe de lo que suena, sin
- * contar lo que en ese instante es de la voz.
+ * contar lo que en ese instante es de la voz ni el eco de lo que cantó.
  */
 
 export interface Separated {
@@ -65,16 +67,39 @@ const PEAK_FROM_DB = 3;
 const PEAK_FULL_DB = 12;
 
 /** El que canta hace una nota a la vez: sus armónicos caen en múltiplos de
- *  una sola nota (100–700 Hz, buscada de a 1/96 de octava, con ±1,5 % de
- *  margen por el vibrato). El ruido de una caja o los acordes no. */
-const F0_HZ: [number, number] = [100, 700];
+ *  una sola nota (70–1000 Hz, de un bajo a una soprano, buscada de a 1/96 de
+ *  octava, con ±1,5 % de margen por el vibrato). El ruido de una caja o los
+ *  acordes no. */
+const F0_HZ: [number, number] = [70, 1000];
 const F0_STEPS_PER_OCTAVE = 96;
 const HARMONIC_SLACK = 0.015;
-/** Con cuántos armónicos que suenen (al menos un 10 % del más fuerte) es una voz. */
+/** Con cuántos armónicos que suenen (al menos un 3 % del más fuerte: la voz
+ *  junta su fuerza en los de sus formantes) es una voz. */
 const MIN_HARMONICS = 3;
-const HARMONIC_FLOOR = 0.1;
+const HARMONIC_FLOOR = 0.03;
+/** Desde esta nota (Hz) caben pocos armónicos hasta 4 kHz: bastan dos. */
+const HIGH_F0 = 400;
+const MIN_HARMONICS_HIGH = 2;
+/** Una nota más grave (la mitad, un tercio, un cuarto) es la de verdad si
+ *  asoman al menos tres cuartos de sus armónicos de en medio, contando desde
+ *  40 dB por debajo del más fuerte de ellos... */
+const BELOW_SHOWING = 0.75;
+const BELOW_FAINT = 1e-4;
+/** ...y el pico de cada uno cae a lo más a media frecuencia (o a un 1 % del
+ *  armónico, por el vibrato) de donde va. */
+const BELOW_OFF_BINS = 0.5;
+const BELOW_OFF = 0.01;
 /** Una segunda nota cuenta si explica al menos un cuarto de lo que la primera. */
 const SECOND_NOTE = 0.25;
+/** Sin una pista que se repita para restar, la nota tiene que llevarse esta
+ *  parte de lo que sobresale: una voz sola se lleva más del 90 %, unos
+ *  acordes (tres notas) a lo más dos tercios. */
+const ALONE_SHARE = 0.8;
+/** ...y seguir en la misma nota que 20 ms antes (o una octava arriba o abajo),
+ *  con este margen: el ruido de una caja cae en otra nota a cada instante. */
+const ALONE_SAME_NOTE = 0.02;
+/** Cuánto dura el eco de una nota cantada (un tiempo y medio a 95 BPM). */
+const ECHO_MS = 1000;
 /** Lo que suele sonar en la zona de la voz: el promedio de los últimos ~2 s; un
  *  instante cuenta como mínimo con la mitad de eso. */
 const USUAL_MS = 2000;
@@ -99,12 +124,20 @@ const VOICE_SHARE_MUTES = 3;
 
 const SILENT: Separated = { voiceDb: -120, voice: 0, trackHit: false };
 
-/** Cómo se reparte lo que suena entre las bandas, sin importar qué tan
- *  fuerte: para comparar dos instantes (correlación). */
-function shapeOf(levels: Float64Array, into: Float64Array): Float64Array {
-  const mean = levels.reduce((sum, l) => sum + l, 0) / levels.length;
+/** Cómo se reparte lo que suena entre las bandas (o solo entre las de
+ *  `only`), sin importar qué tan fuerte: para comparar dos instantes
+ *  (correlación). */
+function shapeOf(levels: Float64Array, into: Float64Array, only?: Uint8Array): Float64Array {
+  let count = 0;
+  let mean = 0;
+  for (let b = 0; b < levels.length; b++) {
+    if (only && !only[b]) continue;
+    mean += levels[b];
+    count++;
+  }
+  mean /= count || 1;
   let norm = 0;
-  for (let b = 0; b < levels.length; b++) norm += (into[b] = levels[b] - mean) ** 2;
+  for (let b = 0; b < levels.length; b++) norm += (into[b] = only && !only[b] ? 0 : levels[b] - mean) ** 2;
   norm = Math.sqrt(norm) || 1;
   for (let b = 0; b < levels.length; b++) into[b] /= norm;
   return into;
@@ -134,16 +167,16 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
   const voiceBins = v1 - v0;
   const half = Math.max(1, Math.round(PEAK_HALF_HZ / hzPerBin));
   // Las frecuencias de los armónicos de cada nota posible, dentro de la zona de la voz.
-  const notes: { f0: number; bins: Int32Array; harmonics: [number, number][] }[] = [];
+  const notes: { f0: number; bins: Int32Array; harmonics: [from: number, to: number, h: number][] }[] = [];
   for (let f0 = F0_HZ[0]; f0 <= F0_HZ[1]; f0 *= 2 ** (1 / F0_STEPS_PER_OCTAVE)) {
     const bins = new Set<number>();
-    const harmonics: [number, number][] = [];
+    const harmonics: [number, number, number][] = [];
     for (let h = 1; h * f0 < VOICE_HZ[1]; h++) {
       const at = Math.round((h * f0) / hzPerBin) - v0;
       const slack = Math.max(2, Math.round((HARMONIC_SLACK * h * f0) / hzPerBin));
       const [from, to] = [Math.max(0, at - slack), Math.min(voiceBins, at + slack + 1)];
       if (from >= to) continue;
-      harmonics.push([from, to]);
+      harmonics.push([from, to, h]);
       for (let j = from; j < to; j++) bins.add(j);
     }
     notes.push({ f0, bins: Int32Array.from(bins), harmonics });
@@ -154,6 +187,10 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
   const capacity = Math.ceil(HISTORY_MS / 10);
   const times = new Float64Array(capacity).fill(-Infinity);
   const shapes = new Float32Array(capacity * bandCount);
+  // Y solo de lo que queda fuera de la zona de la voz (el bombo, el bajo, los
+  // platillos): dice en qué parte de la pista se está aunque la voz tape el resto.
+  const outside = Uint8Array.from({ length: bandCount }, (_, b) => +(edges[b + 1] <= v0 || edges[b] >= v1));
+  const outShapes = new Float32Array(capacity * bandCount);
   const amplitudes = new Float32Array(capacity * voiceBins);
   let head = 0;
 
@@ -167,12 +204,26 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
   const sharesBefore = new Float64Array(bandCount);
   /** Lo que subió cada banda, y el golpe que espera confirmarse. */
   const rises = new Float64Array(bandCount);
-  let pending: { t: number; threshold: number; rises: Float64Array } | null = null;
+  let pending: { t: number; threshold: number; rises: Float64Array; shares: Float64Array; wait: number } | null = null;
   let hasBefore = false;
   const shape = new Float64Array(bandCount);
+  const outShape = new Float64Array(bandCount);
   const centerDb = new Float64Array(voiceBins);
   const sideHeld = new Float64Array(voiceBins);
   const sums = new Float64Array(voiceBins + 1);
+  /** Lo mismo de todo lo que suena (centro y costados), para el eco. */
+  const allDb = new Float64Array(voiceBins);
+  const allSums = new Float64Array(voiceBins + 1);
+  /** Las notas que cantó y cuándo, y sus frecuencias en el último segundo. */
+  const sang = new Map<(typeof notes)[number], number>();
+  const echo = new Uint8Array(voiceBins);
+  /** 0–1: cuánto sobresale esa frecuencia de lo que la rodea (todo lo que suena). */
+  const standsOut = (j: number) => {
+    const from = Math.max(0, j - half);
+    const to = Math.min(voiceBins, j + half + 1);
+    const around = (allSums[to] - allSums[from]) / (to - from);
+    return Math.min(1, Math.max(0, (allDb[j] - around - PEAK_FROM_DB) / (PEAK_FULL_DB - PEAK_FROM_DB)));
+  };
   const voiced = new Float64Array(voiceBins);
   /** Lo que la pista tendría en cada frecuencia (la mediana de los parecidos). */
   const background = new Float64Array(voiceBins);
@@ -183,19 +234,21 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
   const column: number[] = [];
   const onsets: { t: number; value: number }[] = [];
   let lastOnset = -Infinity;
+  /** La nota que mejor explicaba lo que sobresalía 20 ms antes (0: ninguna). */
+  let lastF0 = 0;
   let ratio = 0;
   let usual = 0;
   let last = -Infinity;
 
-  function nearest(now: number): void {
+  function nearest(now: number, minSimilarity: number, current: Float64Array, stored: Float32Array): void {
     neighbors.length = 0;
     sims.length = 0;
     for (let i = 0; i < capacity; i++) {
       const age = now - times[i];
       if (age < MIN_AGE_MS || age > HISTORY_MS) continue;
       let sim = 0;
-      for (let b = 0, o = i * bandCount; b < bandCount; b++) sim += shape[b] * shapes[o + b];
-      if (sim < MIN_SIMILARITY) continue;
+      for (let b = 0, o = i * bandCount; b < bandCount; b++) sim += current[b] * stored[o + b];
+      if (sim < minSimilarity) continue;
       if (neighbors.length === NEIGHBORS && sim <= sims[NEIGHBORS - 1]) continue;
       let at = Math.min(neighbors.length, NEIGHBORS - 1);
       while (at > 0 && sims[at - 1] < sim) at--;
@@ -213,18 +266,47 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
   function pick(total: number) {
     let best: { note: (typeof notes)[number]; score: number; caught: number } | null = null;
     for (const note of notes) {
-      let caught = 0;
-      let free = 0;
-      for (let i = 0; i < note.bins.length; i++) {
-        const j = note.bins[i];
-        if (onNote[j]) continue;
-        caught += sung[j];
-        free++;
-      }
-      const score = caught - (free / voiceBins) * total;
-      if (score > (best?.score ?? 0)) best = { note, score, caught };
+      const tried = tally(note, total);
+      if (tried.score > (best?.score ?? 0)) best = tried;
     }
-    return best;
+    if (!best) return null;
+    // Una voz grave con sus formantes arriba sale como una nota una o dos
+    // octavas (o una quinta) más aguda: es la de abajo si casi todos sus
+    // armónicos de en medio también asoman, aunque sea despacio. La nota
+    // suelta de un instrumento no tiene nada en medio, y unos acordes solo
+    // algunos (los de la otra nota).
+    const at = notes.indexOf(best.note);
+    let found = best;
+    for (const times of [2, 3, 4]) {
+      const lower = notes[at - Math.round(F0_STEPS_PER_OCTAVE * Math.log2(times))];
+      if (!lower) break;
+      const between = lower.harmonics.filter(([, , h]) => h % times !== 0);
+      // Cuánto suena cada uno y dónde está su pico: tiene que caer justo en
+      // su armónico (una nota de otro acorde cae cerca, pero corrida).
+      const energy = between.map(([from, to]) => sung.subarray(from, to).reduce((a, b) => a + b, 0));
+      const loudest = Math.max(0, ...energy);
+      const showing = between.filter(([from, to, h], i) => {
+        if (energy[i] <= 0 || energy[i] < BELOW_FAINT * loudest) return false;
+        let center = 0;
+        for (let j = from; j < to; j++) center += j * sung[j];
+        const offHz = Math.abs((center / energy[i] + v0) * hzPerBin - h * lower.f0);
+        return offHz <= Math.max(BELOW_OFF_BINS * hzPerBin, BELOW_OFF * h * lower.f0);
+      }).length;
+      if (between.length > 0 && showing >= BELOW_SHOWING * between.length) found = tally(lower, total);
+    }
+    return found;
+  }
+
+  function tally(note: (typeof notes)[number], total: number) {
+    let caught = 0;
+    let free = 0;
+    for (let i = 0; i < note.bins.length; i++) {
+      const j = note.bins[i];
+      if (onNote[j]) continue;
+      caught += sung[j];
+      free++;
+    }
+    return { note, score: caught - (free / voiceBins) * total, caught };
   }
 
   return {
@@ -236,6 +318,7 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
       if (10 * Math.log10(total + 1e-12) <= gate) {
         hasBefore = false;
         ratio = 0;
+        lastF0 = 0;
         return SILENT;
       }
 
@@ -246,8 +329,14 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
       }
       shapeOf(levels, shape);
 
-      nearest(now);
+      // Lo que se repite. Si nada se parece lo bastante (una voz fuerte cambia
+      // todo el sonido, o la pista calló y solo canta), los más parecidos que
+      // haya hacen de pista, o nada si no se oyó nada antes; y entonces solo
+      // es voz una nota que se lleva casi todo lo que sobresale.
+      nearest(now, MIN_SIMILARITY, shape, shapes);
       const matched = neighbors.length >= MIN_NEIGHBORS;
+      shapeOf(levels, outShape, outside);
+      if (!matched) nearest(now, -Infinity, outShape, outShapes);
 
       // Lo del centro, en dB, y su promedio alrededor: para ver qué sobresale.
       // Los costados se recuerdan un rato: un sinte abierto (dos voces
@@ -258,19 +347,17 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
         sideHeld[j] = Math.max(10 ** (side[k] / 10), sideHeld[j] * fade);
         centerDb[j] = 10 * Math.log10(Math.max(0, power[k] - sideHeld[j]) + 1e-15);
         sums[j + 1] = sums[j] + centerDb[j];
+        allDb[j] = 10 * Math.log10(power[k] + 1e-15);
+        allSums[j + 1] = allSums[j] + allDb[j];
       }
       let voicePower = 0;
       let voiceRange = 0;
       for (let j = 0; j < voiceBins; j++) {
         const k = v0 + j;
         voiceRange += power[k];
-        if (!matched) {
-          voiced[j] = 0;
-          continue;
-        }
         column.length = 0;
         for (const i of neighbors) column.push(amplitudes[i * voiceBins + j]);
-        background[j] = median(column);
+        background[j] = column.length > 0 ? median(column) : 0;
         const left = Math.max(0, Math.sqrt(power[k]) - background[j]);
         // Lo que no se repite, y solo lo que suena igual en los dos parlantes.
         voiced[j] = Math.min(left * left, 10 ** (centerDb[j] / 10));
@@ -284,20 +371,35 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
       // Lo de los armónicos de la nota que mejor explica lo que sobresale es
       // la voz; lo demás, no.
       onNote.fill(0);
-      if (matched && voicePower > 0) {
+      const f0Before = lastF0;
+      lastF0 = 0;
+      if (voicePower > 0) {
         const total = voicePower;
         const best = pick(total);
         voicePower = 0;
-        if (best) {
+        if (best) lastF0 = best.note.f0;
+        const alone = best !== null && best.caught >= ALONE_SHARE * total;
+        const held = best !== null && [0.5, 1, 2].some((octave) => Math.abs(Math.log((best.note.f0 * octave) / f0Before)) < ALONE_SAME_NOTE);
+        if (best && (matched || alone)) {
           // Sus armónicos se restan de la pista igual (una sílaba que recién
-          // entra todavía no los muestra todos)...
+          // entra todavía no los muestra todos, ni sigue en su nota)...
           for (let i = 0; i < best.note.bins.length; i++) onNote[best.note.bins[i]] = 1;
+          // Y los de una octava abajo: si los impares suenan poco, la nota
+          // que mejor explica la voz sale una octava arriba, y lo que esos
+          // impares suben al empezar la sílaba parecería un golpe.
+          const below = notes[notes.indexOf(best.note) - F0_STEPS_PER_OCTAVE];
+          if (below) for (let i = 0; i < below.bins.length; i++) onNote[below.bins[i]] = 1;
           // ...pero una voz suena con varios a la vez; el barrido de un bombo
-          // o una nota suelta de un sinte, con uno o dos.
+          // o una nota suelta de un sinte, con uno o dos. Una voz aguda deja
+          // pocos en la zona de la voz: le bastan dos.
           const strong = best.note.harmonics.map(([from, to]) => sung.subarray(from, to).reduce((a, b) => a + b, 0));
           const loudest = Math.max(...strong);
-          if (strong.filter((e) => e > 0 && e >= HARMONIC_FLOOR * loudest).length >= MIN_HARMONICS) {
-            for (let i = 0; i < best.note.bins.length; i++) voicePower += sung[best.note.bins[i]];
+          const sounding = strong.filter((e) => e > 0 && e >= HARMONIC_FLOOR * loudest).length;
+          if ((matched || held) && sounding >= (best.note.f0 >= HIGH_F0 ? MIN_HARMONICS_HIGH : MIN_HARMONICS)) {
+            // Con lo de la octava de abajo: así no da saltos cuando la nota
+            // que mejor la explica pasa de una octava a otra.
+            for (let j = 0; j < voiceBins; j++) if (onNote[j]) voicePower += sung[j];
+            sang.set(best.note, now);
           }
           // Al pasar de una sílaba a otra suenan dos notas a la vez: la otra
           // también se le resta a la pista.
@@ -308,32 +410,49 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
         }
       }
 
+      // El eco de la voz (y la cola de la reverb) repite lo que cantó hace un
+      // momento, casi siempre a los costados: no es voz para lo de arriba,
+      // pero tampoco un golpe. Lo que sobresale en las notas que cantó en el
+      // último segundo pesa como voz.
+      echo.fill(0);
+      for (const [note, at] of sang) {
+        if (now - at > ECHO_MS) sang.delete(note);
+        else for (let i = 0; i < note.bins.length; i++) echo[note.bins[i]] = 1;
+      }
       // Golpes de la pista: lo que sube de golpe en cada banda de lo que
       // suena menos la voz (sus armónicos), así una sílaba no es un golpe.
-      // Donde la voz pesa (ahora, recién o en la banda de al lado, adonde se
-      // derrama) la banda no cuenta: lo que se le resta nunca es exacto y una
-      // sílaba asomaría como golpe. La caja y el bombo se oyen igual en el
-      // resto (el cuerpo abajo, el chasquido arriba).
+      // Donde la voz (o su eco) pesa (ahora, recién o en la banda de al lado,
+      // adonde se derrama) la banda no cuenta: lo que se le resta nunca es
+      // exacto y una sílaba asomaría como golpe. La caja y el bombo se oyen
+      // igual en el resto (el cuerpo abajo, el chasquido arriba).
       for (let b = 0; b < bandCount; b++) {
         let sum = 1e-12;
         let fromVoice = 0;
+        let fromEcho = 0;
         for (let k = edges[b]; k < edges[b + 1]; k++) {
-          const voice = k >= v0 && k < v1 && onNote[k - v0] ? Math.min(power[k], voiced[k - v0]) : 0;
+          const inside = k >= v0 && k < v1;
+          const voice = inside && onNote[k - v0] ? Math.min(power[k], voiced[k - v0]) : 0;
           sum += power[k] - voice;
           fromVoice += voice;
+          if (inside && echo[k - v0] && !onNote[k - v0]) fromEcho += power[k] * standsOut(k - v0);
         }
         trackLevels[b] = Math.max(gate, 10 * Math.log10(sum));
-        shares[b] = fromVoice / (sum + fromVoice);
+        shares[b] = Math.max(fromVoice, fromEcho) / (sum + fromVoice);
       }
       // Un golpe que asoma se confirma en el instante siguiente: si lo que
-      // subió era el comienzo de una sílaba, ahí ya se ve que es voz.
+      // subió era el comienzo de una sílaba, ahí ya se ve que es voz. Sin una
+      // pista que se repita, la voz se reconoce un instante más tarde (tiene
+      // que seguir en su nota): se espera uno más.
       let trackHit = false;
       if (pending) {
-        let kept = 0;
-        for (let b = 0; b < bandCount; b++) kept += pending.rises[b] * Math.max(0, 1 - VOICE_SHARE_MUTES * shares[b]);
-        trackHit = kept >= pending.threshold;
-        if (trackHit) lastOnset = pending.t;
-        pending = null;
+        for (let b = 0; b < bandCount; b++) pending.shares[b] = Math.max(pending.shares[b], shares[b]);
+        if (--pending.wait === 0) {
+          let kept = 0;
+          for (let b = 0; b < bandCount; b++) kept += pending.rises[b] * Math.max(0, 1 - VOICE_SHARE_MUTES * pending.shares[b]);
+          trackHit = kept >= pending.threshold;
+          if (trackHit) lastOnset = pending.t;
+          pending = null;
+        }
       }
       let onset = 0;
       for (let b = 0; b < bandCount; b++) {
@@ -347,7 +466,9 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
       hasBefore = true;
       while (onsets.length > 0 && now - onsets[0].t > ONSET_WINDOW_MS) onsets.shift();
       const threshold = Math.max(ONSET_MIN, ONSET_FACTOR * (onsets.length > 0 ? median(onsets.map((o) => o.value)) : 0));
-      if (!trackHit && onset >= threshold && now - lastOnset >= ONSET_GAP_MS) pending = { t: now, threshold, rises: rises.slice() };
+      if (!pending && !trackHit && onset >= threshold && now - lastOnset >= ONSET_GAP_MS) {
+        pending = { t: now, threshold, rises: rises.slice(), shares: new Float64Array(bandCount), wait: matched ? 1 : 2 };
+      }
       onsets.push({ t: now, value: onset });
 
       // Contra lo que suele sonar en la zona de la voz: en un instante casi
@@ -364,6 +485,7 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
       const cleaned = target >= VOICE_FROM;
       times[head] = now;
       shapes.set(shapeOf(cleaned ? before : levels, shape), head * bandCount);
+      outShapes.set(shapeOf(cleaned ? before : levels, outShape, outside), head * bandCount);
       for (let j = 0; j < voiceBins; j++) {
         const heard = Math.sqrt(power[v0 + j]);
         amplitudes[head * voiceBins + j] = cleaned && onNote[j] ? Math.min(heard, background[j]) : heard;

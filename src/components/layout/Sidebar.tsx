@@ -5,11 +5,10 @@ import { cn } from "@/lib/utils";
 // "Ir a <sección>" sin mantener una segunda lista duplicada.
 export const SECTIONS = [
   "Dashboard",
-  "Live",
+  "Escenario",
   "Momentos",
   "Línea de tiempo",
   "Música",
-  "Escenario",
   "Fixtures",
   "Groups",
   "Scenes",

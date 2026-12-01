@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import App from "@/App";
-import { LiveMoments } from "@/components/live/LiveMoments";
+import { StageView } from "@/components/stage/StageView";
 import { buildFrame } from "./frame";
 import { FixtureStoreProvider, useFixtureStore } from "@/lib/fixtureStore";
 import { STORAGE_KEY } from "@/lib/showFile";
@@ -263,7 +263,7 @@ describe("Orden del evento", () => {
   });
 
   it("AvPág y RePág (pasador de diapositivas) avanzan y retroceden", () => {
-    mount(<LiveMoments />);
+    mount(<StageView />);
     const [a, b] = [addMoment("A"), addMoment("B")];
     fireEvent.keyDown(window, { key: "PageDown" });
     fireEvent.keyDown(window, { key: "PageDown" });
@@ -273,7 +273,7 @@ describe("Orden del evento", () => {
   });
 
   it("mantener AvPág apretado no se salta el evento entero", () => {
-    mount(<LiveMoments />);
+    mount(<StageView />);
     const a = addMoment("A");
     addMoment("B");
     fireEvent.keyDown(window, { key: "PageDown" });
@@ -379,12 +379,12 @@ describe("Plantilla de quinceañera", () => {
 });
 
 describe("En la app", () => {
-  it("plantilla → Live → Siguiente, y el momento sigue corriendo al cambiar de sección", () => {
+  it("plantilla → Escenario → Siguiente, y el momento sigue corriendo al cambiar de sección", () => {
     render(<App />);
     const go = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
     go("Momentos");
     go("Usar plantilla de quinceañera");
-    go("Live");
+    go("Escenario");
     const bar = screen.getByRole("region", { name: "Momentos" });
     fireEvent.click(within(bar).getByRole("button", { name: "Hora loca" }));
     expect(within(bar).getByRole("button", { name: "Siguiente: Hora loca + estrobo ▶" })).toBeInTheDocument();
@@ -402,7 +402,7 @@ describe("En la app", () => {
     const channelValue = (n: number) => screen.getAllByTitle(`Canal ${n}`)[0].textContent;
     go("Momentos");
     go("Usar plantilla de quinceañera");
-    go("Live");
+    go("Escenario");
     fireEvent.click(within(screen.getByRole("region", { name: "Momentos" })).getByRole("button", { name: "Fotos" }));
     advance(3000);
     go("DMX Output");

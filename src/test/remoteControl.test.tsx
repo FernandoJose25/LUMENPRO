@@ -62,7 +62,7 @@ describe("Lo que el celular cambia se ve en la laptop", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Momentos" }));
     fireEvent.click(screen.getByRole("button", { name: "Usar plantilla de quinceañera" }));
-    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    fireEvent.click(screen.getByRole("button", { name: "Escenario" }));
     await waitFor(() => expect(engine.applied.some((m) => m.type === "doc")).toBe(true));
 
     engine.show.send({ type: "stepMoment", direction: 1 }, Date.now());
@@ -78,7 +78,7 @@ describe("Lo que el celular cambia se ve en la laptop", () => {
     const user = userEvent.setup();
     const engine = fakeEngine();
     render(<App />);
-    await user.click(screen.getByRole("button", { name: "Live" }));
+    await user.click(screen.getByRole("button", { name: "Escenario" }));
     await user.click(screen.getByRole("button", { name: "Estrobo" }));
     await user.click(screen.getByRole("button", { name: "Disminuir Intensidad" }));
     await waitFor(() => expect(engine.show.changes(0)!.playback).toMatchObject({ strobeActive: true, master: 99 }));

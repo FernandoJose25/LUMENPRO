@@ -348,7 +348,7 @@ function TimelineEditor({ timeline }: { timeline: Timeline }) {
             <Button
               size="sm"
               disabled={store.specials.length === 0}
-              title={store.specials.length === 0 ? "Primero agrégalos en Live → Efectos especiales" : undefined}
+              title={store.specials.length === 0 ? "Primero agrégalos en Escenario → Botones → Efectos especiales" : undefined}
               onClick={() => addCue({ do: "special", id: store.specials[0].id }, 2000)}
             >
               + Especial
@@ -625,7 +625,7 @@ function CueInspector({ cue, onChange, onDelete, onHere, onListen }: CueInspecto
             ))}
           </select>
           {store.specials.find((s) => s.id === a.id)?.needsArm ? (
-            <p className="text-[11px] text-state-warn">Arma este efecto (en Live o el celular) antes de reproducir: la canción no lo arma sola.</p>
+            <p className="text-[11px] text-state-warn">Arma este efecto (en Escenario → Botones o el celular) antes de reproducir: la canción no lo arma sola.</p>
           ) : null}
         </div>
       ) : null}

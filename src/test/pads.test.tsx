@@ -35,10 +35,11 @@ async function pick(user: ReturnType<typeof userEvent.setup>, select: HTMLElemen
   await user.selectOptions(select, option.value);
 }
 
-describe("Live a medida", () => {
+describe("Mis botones en Escenario", () => {
   it("se arman, ordenan y agrandan botones, y hacen lo suyo", async () => {
     const { user, engine } = await withTemplate();
-    await user.click(screen.getByRole("button", { name: "Live" }));
+    await user.click(screen.getByRole("button", { name: "Escenario" }));
+    await user.click(screen.getByRole("tab", { name: "Botones" }));
     const board = within(screen.getByRole("region", { name: "Mis botones" }));
     await user.click(board.getByRole("button", { name: "Editar" }));
     for (const label of ["Vals", "Blackout (enciende / apaga)", "Estrobo (mientras se aprieta)", "Intensidad general (fader)"]) {
@@ -68,7 +69,8 @@ describe("Live a medida", () => {
 
   it("el estrobo dura lo que se aprieta", async () => {
     const { user, engine } = await withTemplate();
-    await user.click(screen.getByRole("button", { name: "Live" }));
+    await user.click(screen.getByRole("button", { name: "Escenario" }));
+    await user.click(screen.getByRole("tab", { name: "Botones" }));
     const board = within(screen.getByRole("region", { name: "Mis botones" }));
     await user.click(board.getByRole("button", { name: "Editar" }));
     await pick(user, board.getByLabelText("Qué hace el botón nuevo"), "Estrobo (mientras se aprieta)");

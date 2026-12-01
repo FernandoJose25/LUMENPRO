@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import App from "@/App";
@@ -281,8 +281,9 @@ describe("Guardar, exportar e importar el show", () => {
     await user.upload(screen.getByLabelText("Archivo de show"), file);
     expect(await screen.findByText("Show importado: respaldo.json")).toBeInTheDocument();
 
-    await openSection(user, "Live");
-    expect(screen.getByRole("button", { name: "Vals" })).toBeInTheDocument();
+    await openSection(user, "Escenario");
+    await user.click(screen.getByRole("tab", { name: "Botones" }));
+    expect(within(screen.getByRole("region", { name: "Escenas" })).getByRole("button", { name: "Vals" })).toBeInTheDocument();
   });
 
   it("importar un archivo que no es un show lo rechaza y no toca el actual", async () => {

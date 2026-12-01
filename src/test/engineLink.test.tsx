@@ -101,7 +101,7 @@ async function runningSession(): Promise<Session> {
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Momentos" }));
   await user.click(screen.getByRole("button", { name: "Usar plantilla de quinceañera" }));
-  await user.click(screen.getByRole("button", { name: "Live" }));
+  await user.click(screen.getByRole("button", { name: "Escenario" }));
   await user.click(screen.getByRole("region", { name: "Momentos" }).querySelectorAll("button")[8]);
   await waitFor(() => expect(engine.show.changes(0)!.playback!.runningEffectIds.length).toBeGreaterThan(0), {
     timeout: 5000,
@@ -122,7 +122,7 @@ describe("La ventana se cae y se vuelve a abrir", () => {
     localStorage.setItem("lumenpro.dmx.outputs", JSON.stringify([{ id: "a", adapter: "mock", universe: 1, fps: 30 }]));
     await prepareEngine();
     render(<App />);
-    await userEvent.setup().click(screen.getByRole("button", { name: "Live" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Escenario" }));
     expect(screen.getByRole("button", { name: "Siguiente: Hora loca + estrobo ▶" })).toBeInTheDocument();
     await waitFor(() => expect(engine.sent("wait").length).toBeGreaterThan(2));
     expect(types(engine.applied)).toEqual([]); // ni reset ni nada que mueva luces
@@ -161,7 +161,7 @@ describe("El motor se cae y el guardián lo levanta", () => {
     });
     render(<App />);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Live" }));
+    await user.click(screen.getByRole("button", { name: "Escenario" }));
     await waitFor(() => expect(engine.sent("wait").length).toBeGreaterThan(1));
 
     down = true;

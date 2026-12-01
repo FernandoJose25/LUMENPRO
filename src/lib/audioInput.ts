@@ -136,7 +136,7 @@ interface HitTiming {
 
 /** Las sílabas del que canta: entre una y otra la voz baja un poco, y lo
  *  más alto que sonó la sigue rápido para notar la siguiente. */
-const SYLLABLES: HitTiming = { gapMs: 120, fadeMs: 150, dropDbPerS: 120, riseDb: 3 };
+const SYLLABLES: HitTiming = { gapMs: 90, fadeMs: 150, dropDbPerS: 120, riseDb: 3 };
 const COUNT_EASE_MS = 50;
 
 /** Un golpe más (o ninguno): 1 en el golpe que se apaga en `fadeMs`; sin

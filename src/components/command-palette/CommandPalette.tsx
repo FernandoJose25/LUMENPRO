@@ -25,7 +25,7 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
  * Deliberadamente NO incluye "reproducir chase X" como comando global:
  * a diferencia de Effects (motor único montado en App.tsx — ver
  * lib/effectEngine.ts), Chases se reproduce con un `useChasePlayer` local
- * a la vista que lo abre (ChasesView o LiveView), así que no hay un chase
+ * a la vista que lo abre (ChasesView o Escenario), así que no hay un chase
  * "actualmente en reproducción" que este componente pueda controlar desde
  * fuera de esas dos pantallas. El comando de navegación ("Ir a Chases")
  * sigue disponible — llegar ahí y reproducir queda a un clic más.

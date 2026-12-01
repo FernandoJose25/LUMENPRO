@@ -22,7 +22,8 @@ describe("Efectos especiales", () => {
     const engine = fakeEngine();
     render(<App />);
     await waitFor(() => expect(engine.applied.some((m) => m.type === "reset")).toBe(true));
-    await user.click(screen.getByRole("button", { name: "Live" }));
+    await user.click(screen.getByRole("button", { name: "Escenario" }));
+    await user.click(screen.getByRole("tab", { name: "Botones" }));
     const box = () => within(screen.getByRole("region", { name: "Efectos especiales" }));
     await user.click(box().getByRole("button", { name: "Agregar humo, chispas…" }));
     await user.click(box().getByRole("button", { name: "+ Chispas frías" }));
@@ -54,7 +55,8 @@ describe("Efectos especiales", () => {
     const engine = fakeEngine();
     render(<App />);
     await waitFor(() => expect(engine.applied.some((m) => m.type === "reset")).toBe(true));
-    await user.click(screen.getByRole("button", { name: "Live" }));
+    await user.click(screen.getByRole("button", { name: "Escenario" }));
+    await user.click(screen.getByRole("tab", { name: "Botones" }));
     const box = () => within(screen.getByRole("region", { name: "Efectos especiales" }));
     await user.click(box().getByRole("button", { name: "Agregar humo, chispas…" }));
     await user.click(box().getByRole("button", { name: "+ Haze" }));

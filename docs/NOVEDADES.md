@@ -1,3 +1,19 @@
+## Novedades de la 0.20.0
+
+**Todo se maneja desde Escenario.** Se va **Live**: lo que tenía pasa al **Escenario**, que ahora es la consola del show y queda segundo en el menú.
+
+- Arriba, los **momentos**: el botón grande **Siguiente**, **◀** para volver, **■** para detener y uno por botón. Debajo, cuánto lleva el que suena, **Guardar cambios en «…»** y el **Piloto automático**. AvPág y RePág siguen sirviendo.
+- En el medio, **Vista previa**, **Apuntar** y **Abrir en otra pantalla**, el escenario, el **Color fijo** y los **Efectos**.
+- A la derecha, siempre a la vista, **Todo el show**: **Intensidad**, **Velocidad** (con **1×**) y **Estrobo**. Debajo, cuatro pestañas: **Efecto** (los ajustes del efecto que tocaste), **Grupos** (color, posición y faders de cada grupo a mano), **Botones** (Mis botones, efectos especiales, escenas y chases) y **Luces** (ubicar cada luz). Tocar un efecto abre Efecto y tocar una luz en el escenario abre Luces. Cada PC recuerda la última pestaña.
+- En la **Vista previa** también se prueban la intensidad, la velocidad, el estrobo y los momentos (Siguiente, Detener), solo en la pantalla.
+
+**Pista y Voz más finas.** Probadas con mezclas armadas como el reggaetón antiguo: dembow de caja de ritmos, rap rápido, coros, eco en la voz y el DJ pasando de una canción a otra.
+
+- **La voz sola**: cuando canta sin pista, o la música se corta y sigue cantando, la Voz ahora lo sigue. Antes casi no prendía y sus sílabas salían como golpes de la Pista.
+- **Voces graves y agudas**, de un bajo a una soprano. Antes una voz muy grave o muy aguda se perdía a medias.
+- **Rap y coros**: cuenta sílabas más seguidas, como las de un rap rápido.
+- **El eco y la reverb de la voz** ya no cuentan como golpes de la Pista.
+- En las mezclas de prueba, los golpes falsos de la Pista bajaron casi a cero sin perder los de verdad. Falta probarlo con canciones de verdad: si algo no cae bien, cuéntame en qué parte de qué canción.
 ## Novedades de la 0.19.0
 
 **Graves, Pista y Voz.** En «Sigue a» ahora hay tres partes de la música:

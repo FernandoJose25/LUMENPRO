@@ -72,7 +72,7 @@ describe("Guía", () => {
     const guide = readFileSync("docs/GUIA.md", "utf8");
     const sidebar = readFileSync("src/components/layout/Sidebar.tsx", "utf8");
     const sections = [...sidebar.matchAll(/^ {2}"([^"]+)",$/gm)].map((m) => m[1]);
-    for (const name of ["Fixtures", "Escenario", "Momentos", "Dashboard", "Scenes", "Effects", "Paletas", "DMX Output", "Celular", "Audio Reactive", "Live", "MIDI", "Settings"]) {
+    for (const name of ["Fixtures", "Escenario", "Momentos", "Dashboard", "Scenes", "Effects", "Paletas", "DMX Output", "Celular", "Audio Reactive", "MIDI", "Settings"]) {
       expect(sections).toContain(name);
       expect(guide).toContain(`**${name}`);
     }

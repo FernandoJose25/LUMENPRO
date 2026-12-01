@@ -5,7 +5,7 @@ import { audible, followBand, followKick, gateDb, NO_HITS, setAudioFeed, SILENT_
 import { createBeatTracker } from "@/lib/beatTracker";
 import { FixtureStoreProvider, useFixtureStore } from "@/lib/fixtureStore";
 import type { Effect } from "@/types/effect";
-import { hear, hitTimes, random, reggaeton, type Heard, type Mix } from "./mix";
+import { djMix, hear, hitTimes, random, reggaeton, type Heard, type Mix, type MixOptions } from "./mix";
 
 /** Alimenta el detector como lo haría el micrófono: cada ~20 ms, con
  *  temblor, ruido de fondo y golpes en los instantes dados. */
@@ -152,8 +152,8 @@ describe("Graves, pista y voz", () => {
     const hits = hitTimes(heard, "track").filter((t) => t > WARM_S);
     expect(drums.filter((d) => near(hits, d, d + 0.08)).length).toBeGreaterThanOrEqual(0.9 * drums.length);
     const wrong = hits.filter((t) => !near(drums, t - 0.09, t));
-    // Unas pocas sílabas de las ~50 que se cantan, cuando la voz recién entra.
-    expect(wrong.length).toBeLessThanOrEqual(8);
+    // Alguna sílaba suelta de las ~50 que se cantan.
+    expect(wrong.length).toBeLessThanOrEqual(3);
   }, 60000);
 
   it("pista sin voz: solo los golpes", () => {
@@ -177,6 +177,52 @@ describe("Graves, pista y voz", () => {
     const { heard } = listen("sin voz");
     expect(Math.max(...heard.map((h) => h.levels.voice))).toBeLessThan(0.05);
     expect(hitTimes(heard, "voice")).toHaveLength(0);
+  }, 60000);
+
+  /** Cómo le va a la voz y a la pista con una mezcla. */
+  function judge(mix: Mix, silentTrack: (t: number) => boolean = () => false) {
+    const heard = hear(mix);
+    const singing = heard.filter((h) => mix.syllables.some((s) => h.t >= s.at + 0.04 && h.t <= s.at + s.length - 0.02));
+    const syllables = hitTimes(heard, "voice");
+    const drums = [...mix.kicks, ...mix.snares].filter((d) => d > WARM_S && !silentTrack(d));
+    const hits = hitTimes(heard, "track").filter((t) => t > WARM_S);
+    return {
+      voice: mean(singing.map((h) => h.levels.voice)),
+      syllables: mix.syllables.filter((s) => near(syllables, s.at, s.at + 0.12)).length / mix.syllables.length,
+      drums: drums.length > 0 ? drums.filter((d) => near(hits, d, d + 0.08)).length / drums.length : 1,
+      wrong: hits.filter((t) => !near(drums, t - 0.09, t)).length,
+    };
+  }
+  const ALL_TRACK: MixOptions["without"] = ["kick", "snare", "hats", "chords", "bass"];
+  const RAP = { rap: true, f0s: [110, 125, 140, 155, 170] };
+
+  it.each([
+    ["canta sola, sin pista", { without: ALL_TRACK }],
+    ["la pista se corta y sigue cantando", { tacet: [[5, 9]] }],
+    ["voz grave", { singer: { f0s: [85, 95, 110, 120] } }],
+    ["voz aguda", { singer: { f0s: [500, 600, 700, 800, 900] } }],
+    ["autotune y estribillo", { singer: { tuned: true, hook: true } }],
+    ["reggaetón antiguo: rap con coro", { singer: { ...RAP, coro: true } }],
+    ["reggaetón antiguo: rap con eco", { singer: { ...RAP, echo: true } }],
+  ] as [string, MixOptions][])("%s: la voz sigue al que canta y la pista no la confunde con golpes", (_, options) => {
+    const tacet = options.tacet ?? [];
+    const alone = options.without === ALL_TRACK;
+    const result = judge(reggaeton(options), (t) => alone || tacet.some(([from, to]) => t >= from && t <= to));
+    expect(result.voice).toBeGreaterThan(0.75);
+    expect(result.syllables).toBeGreaterThanOrEqual(0.75);
+    expect(result.drums).toBeGreaterThanOrEqual(0.9);
+    expect(result.wrong).toBeLessThanOrEqual(5);
+  }, 60000);
+
+  it("el DJ pasa a otra canción con otro tempo y la voz y la pista siguen", () => {
+    const first = reggaeton({ singer: RAP, phrases: [[3, 7.5]] });
+    const second = reggaeton({ bpm: 100, seconds: 12, singer: RAP, phrases: [[2, 6], [7, 10]] });
+    const result = judge(djMix(first, second, 8));
+    expect(result.voice).toBeGreaterThan(0.75);
+    expect(result.syllables).toBeGreaterThanOrEqual(0.75);
+    expect(result.drums).toBeGreaterThanOrEqual(0.9);
+    // Lo que entra de la otra canción mientras se mezclan cuenta como golpe.
+    expect(result.wrong).toBeLessThanOrEqual(8);
   }, 60000);
 
   it("sin sonido se apaga al instante", () => {

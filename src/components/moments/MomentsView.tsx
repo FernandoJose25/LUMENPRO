@@ -13,7 +13,7 @@ import { EffectGroups } from "@/components/effects/EffectGroups";
 const fieldClass =
   "h-9 rounded-control border border-border bg-panel2 px-2 text-sm text-text-primary outline-none focus-visible:outline-2 focus-visible:outline-accent";
 
-/** Arma el orden del evento. Se lanzan desde Live. */
+/** Arma el orden del evento. Se lanzan desde Escenario. */
 export function MomentsView() {
   const { moments, activeMomentId, addMoment, moveMoment, removeMoment, addQuinceTemplate, resetQuinceTemplate } =
     useFixtureStore();

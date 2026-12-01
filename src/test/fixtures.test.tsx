@@ -255,6 +255,7 @@ describe("Escenario", () => {
   it("mover una luz queda guardado en el show y se puede deshacer", () => {
     render(<App />);
     go("Escenario");
+    fireEvent.click(screen.getByRole("tab", { name: "Luces" }));
     go("BEAM 280 ORUS #1");
     expect(screen.getByLabelText("Altura")).toHaveValue("1");
     fireEvent.change(screen.getByLabelText("Altura"), { target: { value: "3.5" } });
@@ -269,6 +270,7 @@ describe("Escenario", () => {
   it("un PAR tiene inclinación y no opciones de cabeza", () => {
     render(<App />);
     go("Escenario");
+    fireEvent.click(screen.getByRole("tab", { name: "Luces" }));
     go("LPC007 PAR #1");
     expect(screen.getByLabelText("Inclinación")).toBeInTheDocument();
     expect(screen.queryByLabelText("Invertir pan")).not.toBeInTheDocument();
@@ -277,6 +279,7 @@ describe("Escenario", () => {
   it("invertir pan cambia lo que sale por el cable", () => {
     render(<App />);
     go("Escenario");
+    fireEvent.click(screen.getByRole("tab", { name: "Luces" }));
     go("BEAM 280 ORUS #1");
     fireEvent.click(screen.getByLabelText("Invertir pan"));
     go("DMX Output");

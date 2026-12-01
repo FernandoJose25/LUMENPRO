@@ -24,7 +24,7 @@ export function factoryEffect(doc: ShowDoc, effect: Effect): EffectDraft | null 
 
 /**
  * La plantilla de quinceañera otra vez: sus momentos, escenas y effects
- * vuelven a como los arma, conservando sus ids (los botones de Live, del
+ * vuelven a como los arma, conservando sus ids (los botones del Escenario, del
  * celular y del MIDI siguen andando). Lo que creó el usuario no se toca.
  */
 export function resetTemplate(doc: ShowDoc, makeId: (prefix: string) => string): Partial<ShowDoc> {

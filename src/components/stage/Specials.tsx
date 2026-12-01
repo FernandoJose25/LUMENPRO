@@ -24,7 +24,7 @@ export function Specials() {
   const [editing, setEditing] = useState(false);
 
   return (
-    <section aria-label="Efectos especiales" className="flex shrink-0 flex-col gap-2 rounded-panel border border-border bg-panel p-3">
+    <section aria-label="Efectos especiales" className="flex flex-col gap-2 border-t border-border pt-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium tracking-wide text-text-secondary">EFECTOS ESPECIALES</span>
         <Button size="sm" variant="ghost" onClick={() => setEditing((e) => !e)}>
