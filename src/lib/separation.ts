@@ -24,8 +24,10 @@ export interface Separated {
   voiceDb: number;
   /** 0–1: qué tan seguro es que alguien está cantando. */
   voice: number;
-  /** Empezó un golpe de la pista (bombo, caja, palmas…), sin contar la voz. */
+  /** Empezó un golpe de la pista (bombo, caja, palmas…), sin contar la voz ni las notas de un instrumento. */
   trackHit: boolean;
+  /** Empezó un golpe o una nota de un instrumento (un pitito, un piano), sin contar la voz. */
+  noteHit: boolean;
 }
 
 export interface Separator {
@@ -103,8 +105,20 @@ const ALONE_SAME_NOTE = 0.02;
  *  una guitarra): no es una sílaba sostenida. */
 const FADING = 10 ** (-1 / 10);
 const PLUCK_PEAK = 3;
+/** Y viene bajando 4 instantes seguidos (80 ms): una sílaba se corta antes. */
+const PLUCK_FALL = 4;
+/** Clavada: a lo más un paso de 1/96 de octava entre lo más bajo y lo más alto (la nota cae entre dos pasos). */
+const STEADY_STEPS = 1;
+/** El instrumento sigue tocando 1,5 s después de su última nota así; su
+ *  registro, con una tercera mayor de margen. Una nota que se sostiene 120 ms
+ *  sin apagarse ya no es de él. */
+const INSTRUMENT_MS = 1500;
+const INSTRUMENT_SPAN = 1.25;
+const SUSTAINED = 6;
 /** Cuánto dura el eco de una nota cantada (un tiempo y medio a 95 BPM). */
 const ECHO_MS = 1000;
+/** Se recuerda para el eco solo lo que sonó mientras se oye cantar (0–1). */
+const ECHO_SINGING = 0.5;
 /** Lo que suele sonar en la zona de la voz: el promedio de los últimos ~2 s; un
  *  instante cuenta como mínimo con la mitad de eso. */
 const USUAL_MS = 2000;
@@ -127,7 +141,7 @@ const ONSET_GAP_MS = 100;
 /** Con un tercio de la banda de la voz, la banda ya no cuenta para los golpes. */
 const VOICE_SHARE_MUTES = 3;
 
-const SILENT: Separated = { voiceDb: -120, voice: 0, trackHit: false };
+const SILENT: Separated = { voiceDb: -120, voice: 0, trackHit: false, noteHit: false };
 
 /** Cómo se reparte lo que suena entre las bandas (o solo entre las de
  *  `only`), sin importar qué tan fuerte: para comparar dos instantes
@@ -207,9 +221,11 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
   const trackLevels = new Float64Array(bandCount);
   const shares = new Float64Array(bandCount);
   const sharesBefore = new Float64Array(bandCount);
+  /** Cuánto de cada banda es de la nota del instrumento. */
+  const instrumentShares = new Float64Array(bandCount);
   /** Lo que subió cada banda, y el golpe que espera confirmarse. */
   const rises = new Float64Array(bandCount);
-  let pending: { t: number; threshold: number; rises: Float64Array; shares: Float64Array; wait: number } | null = null;
+  let pending: { t: number; threshold: number; rises: Float64Array; shares: Float64Array; instrument: Float64Array; wait: number } | null = null;
   let hasBefore = false;
   const shape = new Float64Array(bandCount);
   const outShape = new Float64Array(bandCount);
@@ -219,9 +235,8 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
   /** Lo mismo de todo lo que suena (centro y costados), para el eco. */
   const allDb = new Float64Array(voiceBins);
   const allSums = new Float64Array(voiceBins + 1);
-  /** Las notas que cantó y cuándo, y sus frecuencias en el último segundo. */
-  const sang = new Map<(typeof notes)[number], number>();
-  const echo = new Uint8Array(voiceBins);
+  /** Hasta cuándo puede sonar el eco en cada frecuencia: las que sonaron como voz mientras cantaba. */
+  const echoUntil = new Float64Array(voiceBins);
   /** 0–1: cuánto sobresale esa frecuencia de lo que la rodea (todo lo que suena). */
   const standsOut = (j: number) => {
     const from = Math.max(0, j - half);
@@ -234,6 +249,8 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
   const background = new Float64Array(voiceBins);
   const sung = new Float64Array(voiceBins);
   const onNote = new Uint8Array(voiceBins);
+  /** Las frecuencias de la nota del instrumento que toca ahora. */
+  const onInstrument = new Uint8Array(voiceBins);
   const neighbors: number[] = [];
   const sims: number[] = [];
   const column: number[] = [];
@@ -245,6 +262,16 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
   /** Cuántos instantes seguidos va la misma nota, y cuántos viene bajando. */
   let heldFor = 0;
   let fallFor = 0;
+  /** El instrumento que toca notas que se apagan solas: hasta cuándo y en qué registro (Hz). */
+  let instrumentUntil = -Infinity;
+  /** La última nota que se apagó sola: cuándo y cuál (Hz). */
+  let lastPluck = -Infinity;
+  let lastPluckF0 = 0;
+  let instrumentLow = 0;
+  let instrumentHigh = 0;
+  /** Entre qué notas anduvo la que va sonando (índices de `notes`). */
+  let noteLow = -1;
+  let noteHigh = -1;
   let ratio = 0;
   let usual = 0;
   let last = -Infinity;
@@ -380,6 +407,7 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
       // Lo de los armónicos de la nota que mejor explica lo que sobresale es
       // la voz; lo demás, no.
       onNote.fill(0);
+      onInstrument.fill(0);
       const f0Before = lastF0;
       lastF0 = 0;
       if (voicePower > 0) {
@@ -397,8 +425,36 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
         // cuenta). Esa no es voz, aunque sus armónicos igual se restan de la pista.
         heldFor = held ? heldFor + 1 : 0;
         fallFor = held && best.caught < caughtBefore * FADING ? fallFor + 1 : 0;
-        const plucked = fallFor >= 2 && heldFor - fallFor <= PLUCK_PEAK;
-        if (best && (matched || alone)) {
+        // La nota de un instrumento queda clavada en su altura; la voz se mueve
+        // (vibrato, se desliza) aunque sea un poco.
+        const at = best ? notes.indexOf(best.note) : -1;
+        [noteLow, noteHigh] = held ? [Math.min(noteLow, at), Math.max(noteHigh, at)] : [at, at];
+        const plucked = fallFor >= PLUCK_FALL && heldFor - fallFor <= PLUCK_PEAK && noteHigh - noteLow <= STEADY_STEPS;
+        // Un instrumento que toca notas así (un pitito, un piano, una
+        // guitarra) es de la pista: lo que vuelva a sonar en su registro
+        // mientras toca no se le resta, para que la pista siga sus notas. Lo
+        // que se sostiene un rato en ese registro sí puede ser voz.
+        if (best && plucked) {
+          // No la cantó nadie: su eco no apaga nada.
+          for (let i = 0; i < best.note.bins.length; i++) echoUntil[best.note.bins[i]] = 0;
+        }
+        // Con dos notas así seguidas hay un instrumento tocando (una sílaba
+        // suelta que se le parezca no alcanza).
+        if (best && fallFor === PLUCK_FALL && plucked) {
+          const again = now - lastPluck <= INSTRUMENT_MS;
+          if (again) {
+            const playing = now <= instrumentUntil;
+            instrumentLow = Math.min(playing ? instrumentLow : Infinity, best.note.f0, lastPluckF0);
+            instrumentHigh = Math.max(playing ? instrumentHigh : 0, best.note.f0, lastPluckF0);
+            instrumentUntil = now + INSTRUMENT_MS;
+          }
+          [lastPluck, lastPluckF0] = [now, best.note.f0];
+        }
+        const isInstrument = (f0: number) => now <= instrumentUntil && f0 >= instrumentLow / INSTRUMENT_SPAN && f0 <= instrumentHigh * INSTRUMENT_SPAN;
+        const instrumental = best !== null && heldFor < SUSTAINED && isInstrument(best.note.f0);
+        // Sus notas cuentan para la pista sin batería, no para la de batería.
+        if (best && instrumental) for (let i = 0; i < best.note.bins.length; i++) onInstrument[best.note.bins[i]] = 1;
+        if (best && (matched || alone) && !instrumental) {
           // Sus armónicos se restan de la pista igual (una sílaba que recién
           // entra todavía no los muestra todos, ni sigue en su nota)...
           for (let i = 0; i < best.note.bins.length; i++) onNote[best.note.bins[i]] = 1;
@@ -417,13 +473,14 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
             // Con lo de la octava de abajo: así no da saltos cuando la nota
             // que mejor la explica pasa de una octava a otra.
             for (let j = 0; j < voiceBins; j++) if (onNote[j]) voicePower += sung[j];
-            sang.set(best.note, now);
           }
           // Al pasar de una sílaba a otra suenan dos notas a la vez: la otra
           // también se le resta a la pista.
           const other = pick(total - best.caught);
           if (other && other.score >= SECOND_NOTE * best.score) {
-            for (let i = 0; i < other.note.bins.length; i++) onNote[other.note.bins[i]] = 1;
+            // Salvo que sea una nota del instrumento que está tocando debajo.
+            const mark = isInstrument(other.note.f0) ? onInstrument : onNote;
+            for (let i = 0; i < other.note.bins.length; i++) mark[other.note.bins[i]] = 1;
           }
         }
       }
@@ -432,11 +489,6 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
       // momento, casi siempre a los costados: no es voz para lo de arriba,
       // pero tampoco un golpe. Lo que sobresale en las notas que cantó en el
       // último segundo pesa como voz.
-      echo.fill(0);
-      for (const [note, at] of sang) {
-        if (now - at > ECHO_MS) sang.delete(note);
-        else for (let i = 0; i < note.bins.length; i++) echo[note.bins[i]] = 1;
-      }
       // Golpes de la pista: lo que sube de golpe en cada banda de lo que
       // suena menos la voz (sus armónicos), así una sílaba no es un golpe.
       // Donde la voz (o su eco) pesa (ahora, recién o en la banda de al lado,
@@ -447,28 +499,42 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
         let sum = 1e-12;
         let fromVoice = 0;
         let fromEcho = 0;
+        let fromInstrument = 0;
         for (let k = edges[b]; k < edges[b + 1]; k++) {
           const inside = k >= v0 && k < v1;
           const voice = inside && onNote[k - v0] ? Math.min(power[k], voiced[k - v0]) : 0;
           sum += power[k] - voice;
           fromVoice += voice;
-          if (inside && echo[k - v0] && !onNote[k - v0]) fromEcho += power[k] * standsOut(k - v0);
+          if (inside && echoUntil[k - v0] > now && !onNote[k - v0]) fromEcho += power[k] * standsOut(k - v0);
+          if (inside && onInstrument[k - v0]) fromInstrument += Math.min(power[k], voiced[k - v0]);
         }
         trackLevels[b] = Math.max(gate, 10 * Math.log10(sum));
         shares[b] = Math.max(fromVoice, fromEcho) / (sum + fromVoice);
+        instrumentShares[b] = fromInstrument / (sum + fromVoice);
       }
       // Un golpe que asoma se confirma en el instante siguiente: si lo que
       // subió era el comienzo de una sílaba, ahí ya se ve que es voz. Sin una
       // pista que se repita, la voz se reconoce un instante más tarde (tiene
       // que seguir en su nota): se espera uno más.
+      // Dos cuentas: con las notas del instrumento (la pista sin batería) y sin ellas (la de batería).
       let trackHit = false;
+      let noteHit = false;
       if (pending) {
-        for (let b = 0; b < bandCount; b++) pending.shares[b] = Math.max(pending.shares[b], shares[b]);
+        for (let b = 0; b < bandCount; b++) {
+          pending.shares[b] = Math.max(pending.shares[b], shares[b]);
+          pending.instrument[b] = Math.max(pending.instrument[b], instrumentShares[b]);
+        }
         if (--pending.wait === 0) {
           let kept = 0;
-          for (let b = 0; b < bandCount; b++) kept += pending.rises[b] * Math.max(0, 1 - VOICE_SHARE_MUTES * pending.shares[b]);
-          trackHit = kept >= pending.threshold;
-          if (trackHit) lastOnset = pending.t;
+          let drums = 0;
+          for (let b = 0; b < bandCount; b++) {
+            const rise = pending.rises[b] * Math.max(0, 1 - VOICE_SHARE_MUTES * pending.shares[b]);
+            kept += rise;
+            drums += rise * Math.max(0, 1 - VOICE_SHARE_MUTES * pending.instrument[b]);
+          }
+          noteHit = kept >= pending.threshold;
+          trackHit = drums >= pending.threshold;
+          if (noteHit) lastOnset = pending.t;
           pending = null;
         }
       }
@@ -484,8 +550,8 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
       hasBefore = true;
       while (onsets.length > 0 && now - onsets[0].t > ONSET_WINDOW_MS) onsets.shift();
       const threshold = Math.max(ONSET_MIN, ONSET_FACTOR * (onsets.length > 0 ? median(onsets.map((o) => o.value)) : 0));
-      if (!pending && !trackHit && onset >= threshold && now - lastOnset >= ONSET_GAP_MS) {
-        pending = { t: now, threshold, rises: rises.slice(), shares: new Float64Array(bandCount), wait: matched ? 1 : 2 };
+      if (!pending && !noteHit && onset >= threshold && now - lastOnset >= ONSET_GAP_MS) {
+        pending = { t: now, threshold, rises: rises.slice(), shares: new Float64Array(bandCount), instrument: new Float64Array(bandCount), wait: matched ? 1 : 2 };
       }
       onsets.push({ t: now, value: onset });
 
@@ -495,6 +561,8 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
       const target = voicePower / (Math.max(voiceRange, USUAL_SHARE * usual) + 1e-12);
       ratio += (target - ratio) * (1 - Math.exp(-dt / (target > ratio ? VOICE_ATTACK_MS : VOICE_RELEASE_MS)));
       const x = Math.min(1, Math.max(0, (ratio - VOICE_FROM) / (VOICE_FULL - VOICE_FROM)));
+      // Mientras canta, lo que sonó como su voz puede volver como eco.
+      if (x >= ECHO_SINGING) for (let j = 0; j < voiceBins; j++) if (onNote[j] && sung[j] > 0) echoUntil[j] = now + ECHO_MS;
 
       // Se recuerda la pista sin la voz (si no, más adelante una sílaba se
       // parecería a otra y la voz pasaría por pista), pero solo si se oye
@@ -510,7 +578,7 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
       }
       head = (head + 1) % capacity;
 
-      return { voiceDb: 10 * Math.log10(voicePower + 1e-12), voice: x * x * (3 - 2 * x), trackHit };
+      return { voiceDb: 10 * Math.log10(voicePower + 1e-12), voice: x * x * (3 - 2 * x), trackHit, noteHit };
     },
   };
 }

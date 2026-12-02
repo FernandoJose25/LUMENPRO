@@ -237,17 +237,23 @@ export function followKick(state: HitState, kick: Kick, gate: number, now: numbe
 const TRACK_GAP_MS = 100;
 const TRACK_FADE_MS = 90;
 /**
- * Sin batería (la intro, un corte: 3 s sin un bombo) la pista no salta con
- * cada nota de la melodía o sílaba del corito, que se vería improvisado: va
- * suave, como en una discoteca. Un paso por tiempo (si todavía no se conoce el
- * ritmo, con lo que suena pero a lo más uno cada medio segundo, y sin quedarse
- * quieta más de 1,2 s), hasta un 35 % de brillo, y se apaga en medio segundo.
+ * La pista sigue lo que lleva el ritmo en cada parte (la voz nunca cuenta):
+ * - Con batería, sus golpes.
+ * - Sin batería (la intro, un corte: 3 s sin un bombo), las notas del
+ *   instrumento que toque (un pitito, un piano, una guitarra), cada una, hasta
+ *   un 70 % de brillo: así la entrada del beat se siente.
+ * - Si tampoco hay notas (solo voz o acordes largos: 1,5 s sin ninguna),
+ *   tranquila: un paso por tiempo (sin ritmo conocido, cada 1,2 s), hasta un
+ *   35 %, que se apaga en medio segundo.
  * El primer bombo la devuelve a los golpes.
  */
 const DRUMS_HOLD_MS = 3000;
+const NOTES_PEAK = 0.7;
+const NOTES_GAP_MS = 120;
+const NOTES_FADE_MS = 200;
+const NOTES_HOLD_MS = 1500;
 const SOFT_PEAK = 0.35;
 const SOFT_FADE_MS = 500;
-const SOFT_GAP_MS = 500;
 const SOFT_IDLE_MS = 1200;
 
 function bandDb(spectrum: Float32Array, hzPerBin: number, [from, to]: [number, number]): number {
@@ -312,6 +318,8 @@ export function createAnalysis(rate: number, sensitivity: () => number, musicOnl
   /** El último bombo, y por qué tiempo iba el ritmo en la vuelta anterior. */
   let lastKick = -Infinity;
   let beatsBefore: number | null = null;
+  /** La última nota de un instrumento que siguió la pista sin batería. */
+  let lastNote = -Infinity;
 
   return {
     feed,
@@ -325,6 +333,7 @@ export function createAnalysis(rate: number, sensitivity: () => number, musicOnl
       kick = followKick(kick, graves, gate, now, dt, before?.mid ?? null);
       const kicked = kick.target > kicks;
       let trackHit = kicked;
+      let noteHit = false;
 
       if (spectrum) {
         const dtSpectrum = lastSpectrum === null ? 0 : now - lastSpectrum;
@@ -342,6 +351,7 @@ export function createAnalysis(rate: number, sensitivity: () => number, musicOnl
 
         const heard = separator.push(spectrum.mid, spectrum.side, now, gate);
         trackHit ||= heard.trackHit;
+        noteHit = heard.noteHit;
         singing = heard.voice;
         voiceBand = followBand(voiceBand, heard.voiceDb, gate, dtSpectrum);
         // Las sílabas, solo mientras canta: lo que queda de la pista no cuenta.
@@ -352,15 +362,27 @@ export function createAnalysis(rate: number, sensitivity: () => number, musicOnl
       const drums = now - lastKick <= DRUMS_HOLD_MS;
       const beats = tracker.beats(now);
       let step: boolean;
+      let peak = 1;
+      let fade = TRACK_FADE_MS;
       if (drums) step = trackHit && now - track.lastHit >= TRACK_GAP_MS;
-      else if (silent) step = false;
-      else if (beats !== null && beatsBefore !== null) step = Math.floor(beats) > Math.floor(beatsBefore);
-      else step = (trackHit && now - track.lastHit >= SOFT_GAP_MS) || now - track.lastHit >= SOFT_IDLE_MS;
+      else {
+        const note = !silent && noteHit && now - track.lastHit >= NOTES_GAP_MS;
+        if (note) lastNote = now;
+        if (now - lastNote <= NOTES_HOLD_MS) {
+          step = note;
+          [peak, fade] = [NOTES_PEAK, NOTES_FADE_MS];
+        } else {
+          [peak, fade] = [SOFT_PEAK, SOFT_FADE_MS];
+          if (silent) step = false;
+          else if (beats !== null && beatsBefore !== null) step = Math.floor(beats) > Math.floor(beatsBefore);
+          else step = now - track.lastHit >= SOFT_IDLE_MS;
+        }
+      }
       beatsBefore = beats;
       const tracks = track.target;
-      track = countHit(track, step, silent && graves.db <= gate, now, dt, drums ? TRACK_FADE_MS : SOFT_FADE_MS);
+      track = countHit(track, step, silent && graves.db <= gate, now, dt, fade);
       feed.levels.bass = kick.punch;
-      feed.levels.track = track.punch * (drums ? 1 : SOFT_PEAK);
+      feed.levels.track = track.punch * peak;
       feed.levels.voice = singing * voiceBand.level;
       feed.hits!.bass = kick.count;
       feed.hits!.track = track.count;

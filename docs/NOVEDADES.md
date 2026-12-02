@@ -1,3 +1,12 @@
+## Novedades de la 0.22.0
+
+**La Pista sigue lo que lleva el ritmo en cada parte de la canción.** La voz nunca cuenta.
+
+- **Con batería:** sus golpes, como siempre. Las notas de la melodía ya no se cuelan como golpes.
+- **Sin batería** (la intro, un corte): cada nota del instrumento que toque (un pitito, un piano, una guitarra), pareja, sin saltarse notas, al 70 % de brillo, para que la entrada del beat se sienta. En la 0.21 la Pista ignoraba esas notas.
+- **Si tampoco hay notas** (solo voz o acordes largos): avanza tranquila, un paso por tiempo.
+- Arreglado: el eco de la voz apagaba casi todo lo que sonaba en la zona de la voz, aunque nadie cantara. Por eso la Pista no oía al instrumento.
+- Las notas de un instrumento que se tocan y se apagan solas ya no se toman por voz.
 ## Novedades de la 0.21.0
 
 **La Pista sabe en qué parte de la canción va, como en una discoteca.**
