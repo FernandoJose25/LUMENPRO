@@ -178,6 +178,9 @@ const KICK_FADE_MS = 90;
 /** Lo más alto que sonó baja 30 dB por segundo, y un bombo nuevo lo pasa por 1,5 dB. */
 const KICK_HOLD_DROP_DB_PER_S = 30;
 const KICK_OVER_HELD_DB = 1.5;
+/** Un bombo suena entre 2 y 23 dB más que los medios (160–2000 Hz); lo que se
+ *  cuela de un corito o un acorde, entre 8 y 30 dB menos. */
+const KICK_UNDER_MIDS_DB = 6;
 /** De la energía de la onda a la escala de bandDb: lo mismo medido en el
  *  espectro (ventana Blackman) da 8,2 dB menos. */
 const WAVE_TO_BAND_DB = -8.2;
@@ -215,14 +218,17 @@ export function kickRise(samples: Float32Array, rate: number): Kick {
  * bajo del reggaetón suena todo el rato y no debe dejar la luz prendida). Y
  * tiene que pasar a lo más alto que sonó hace poco, que va bajando: la cola
  * del bombo y el 808 se refuerzan y se cancelan (baten), y la vuelta de cada
- * bajón no es otro bombo.
+ * bajón no es otro bombo. Con `midsDb` (los medios del último espectro), un
+ * bombo de verdad suena casi tanto como ellos; una sílaba o un acorde de
+ * 175–250 Hz que se cuela por el filtro, muy por debajo.
  */
-export function followKick(state: HitState, kick: Kick, gate: number, now: number, dtMs: number): HitState {
+export function followKick(state: HitState, kick: Kick, gate: number, now: number, dtMs: number, midsDb: number | null = null): HitState {
   const held = state.peak - (KICK_HOLD_DROP_DB_PER_S * dtMs) / 1000;
   const hit =
     kick.db > gate &&
     kick.rise >= KICK_RISE_DB &&
     kick.db >= held + KICK_OVER_HELD_DB &&
+    (midsDb === null || kick.db >= midsDb - KICK_UNDER_MIDS_DB) &&
     now - state.lastHit >= KICK_GAP_MS;
   return { ...countHit(state, hit, kick.db <= gate, now, dtMs, KICK_FADE_MS), peak: Math.max(kick.db, held) };
 }
@@ -230,6 +236,19 @@ export function followKick(state: HitState, kick: Kick, gate: number, now: numbe
 /** Los golpes de la pista: el bombo y lo que separa lib/separation.ts. */
 const TRACK_GAP_MS = 100;
 const TRACK_FADE_MS = 90;
+/**
+ * Sin batería (la intro, un corte: 3 s sin un bombo) la pista no salta con
+ * cada nota de la melodía o sílaba del corito, que se vería improvisado: va
+ * suave, como en una discoteca. Un paso por tiempo (si todavía no se conoce el
+ * ritmo, con lo que suena pero a lo más uno cada medio segundo, y sin quedarse
+ * quieta más de 1,2 s), hasta un 35 % de brillo, y se apaga en medio segundo.
+ * El primer bombo la devuelve a los golpes.
+ */
+const DRUMS_HOLD_MS = 3000;
+const SOFT_PEAK = 0.35;
+const SOFT_FADE_MS = 500;
+const SOFT_GAP_MS = 500;
+const SOFT_IDLE_MS = 1200;
 
 function bandDb(spectrum: Float32Array, hzPerBin: number, [from, to]: [number, number]): number {
   const first = Math.max(1, Math.round(from / hzPerBin));
@@ -290,6 +309,9 @@ export function createAnalysis(rate: number, sensitivity: () => number, musicOnl
   let silent = true;
   let last: number | null = null;
   let lastSpectrum: number | null = null;
+  /** El último bombo, y por qué tiempo iba el ritmo en la vuelta anterior. */
+  let lastKick = -Infinity;
+  let beatsBefore: number | null = null;
 
   return {
     feed,
@@ -300,7 +322,7 @@ export function createAnalysis(rate: number, sensitivity: () => number, musicOnl
       const gate = gateDb(sensitivity());
       const graves = kickRise(low, rate);
       const kicks = kick.target;
-      kick = followKick(kick, graves, gate, now, dt);
+      kick = followKick(kick, graves, gate, now, dt, before?.mid ?? null);
       const kicked = kick.target > kicks;
       let trackHit = kicked;
 
@@ -326,10 +348,19 @@ export function createAnalysis(rate: number, sensitivity: () => number, musicOnl
         syllables = followHits(syllables, singing > 0.5 ? heard.voiceDb : -120, gate, now, dtSpectrum);
       }
 
+      if (kicked) lastKick = now;
+      const drums = now - lastKick <= DRUMS_HOLD_MS;
+      const beats = tracker.beats(now);
+      let step: boolean;
+      if (drums) step = trackHit && now - track.lastHit >= TRACK_GAP_MS;
+      else if (silent) step = false;
+      else if (beats !== null && beatsBefore !== null) step = Math.floor(beats) > Math.floor(beatsBefore);
+      else step = (trackHit && now - track.lastHit >= SOFT_GAP_MS) || now - track.lastHit >= SOFT_IDLE_MS;
+      beatsBefore = beats;
       const tracks = track.target;
-      track = countHit(track, trackHit && now - track.lastHit >= TRACK_GAP_MS, silent && graves.db <= gate, now, dt, TRACK_FADE_MS);
+      track = countHit(track, step, silent && graves.db <= gate, now, dt, drums ? TRACK_FADE_MS : SOFT_FADE_MS);
       feed.levels.bass = kick.punch;
-      feed.levels.track = track.punch;
+      feed.levels.track = track.punch * (drums ? 1 : SOFT_PEAK);
       feed.levels.voice = singing * voiceBand.level;
       feed.hits!.bass = kick.count;
       feed.hits!.track = track.count;

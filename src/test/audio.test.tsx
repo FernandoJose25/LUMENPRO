@@ -186,13 +186,17 @@ describe("Graves, pista y voz", () => {
     const syllables = hitTimes(heard, "voice");
     const drums = [...mix.kicks, ...mix.snares].filter((d) => d > WARM_S && !silentTrack(d));
     const hits = hitTimes(heard, "track").filter((t) => t > WARM_S);
+    // Sin batería la pista da pasos suaves al ritmo: un golpe de más es un fogonazo.
+    const flash = (t: number) => (heard.find((h) => h.t >= t)?.levels.track ?? 0) > SOFT_MAX;
     return {
       voice: mean(singing.map((h) => h.levels.voice)),
       syllables: mix.syllables.filter((s) => near(syllables, s.at, s.at + 0.12)).length / mix.syllables.length,
       drums: drums.length > 0 ? drums.filter((d) => near(hits, d, d + 0.08)).length / drums.length : 1,
-      wrong: hits.filter((t) => !near(drums, t - 0.09, t)).length,
+      wrong: hits.filter((t) => !near(drums, t - 0.09, t) && flash(t)).length,
     };
   }
+  /** Lo más que brilla la pista sin batería. */
+  const SOFT_MAX = 0.36;
   const ALL_TRACK: MixOptions["without"] = ["kick", "snare", "hats", "chords", "bass"];
   const RAP = { rap: true, f0s: [110, 125, 140, 155, 170] };
 
@@ -212,6 +216,34 @@ describe("Graves, pista y voz", () => {
     expect(result.syllables).toBeGreaterThanOrEqual(0.75);
     expect(result.drums).toBeGreaterThanOrEqual(0.9);
     expect(result.wrong).toBeLessThanOrEqual(5);
+  }, 60000);
+
+  it.each([
+    ["con corito", { phrases: [[1.5, 5], [7.5, 12]], singer: { coro: true } }],
+    ["sin voz", { voice: false }],
+  ] as [string, MixOptions][])("intro sin batería (%s): la pista va suave y pareja, y Graves espera al bombo", (_, options) => {
+    const intro = 6;
+    const mix = reggaeton({ seconds: 14, intro, melody: true, ...options });
+    const heard = hear(mix);
+    const inIntro = heard.filter((h) => h.t > 1 && h.t < intro);
+    // Ni un fogonazo con la melodía, el corito o los acordes: pasos suaves.
+    expect(Math.max(...inIntro.map((h) => h.levels.track))).toBeLessThanOrEqual(SOFT_MAX);
+    expect(hitTimes(heard, "bass").filter((t) => t < intro)).toEqual([]);
+    const steps = hitTimes(heard, "track").filter((t) => t > 1 && t < intro);
+    expect(steps.length).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < steps.length; i++) expect(steps[i] - steps[i - 1]).toBeGreaterThanOrEqual(0.5);
+    // Entra el beat: cada bombo y cada caja, con todo.
+    const drums = [...mix.kicks, ...mix.snares].filter((d) => d > intro);
+    const hits = hitTimes(heard, "track").filter((t) => t > intro);
+    expect(drums.filter((d) => near(hits, d, d + 0.08)).length).toBeGreaterThanOrEqual(0.9 * drums.length);
+    const firstKick = mix.kicks.find((k) => k > intro)!;
+    expect(Math.max(...heard.filter((h) => h.t >= firstKick && h.t <= firstKick + 0.06).map((h) => h.levels.track))).toBeGreaterThan(0.9);
+  }, 60000);
+
+  it("una melodía de sinte no es voz: en cuanto se repite, LUMEN la aprende", () => {
+    const heard = hear(reggaeton({ seconds: 30, melody: true, voice: false }));
+    const late = heard.filter((h) => h.t > 15).map((h) => h.levels.voice);
+    expect(mean(late)).toBeLessThan(0.1);
   }, 60000);
 
   it("el DJ pasa a otra canción con otro tempo y la voz y la pista siguen", () => {

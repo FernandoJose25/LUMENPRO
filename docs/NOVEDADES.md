@@ -1,3 +1,11 @@
+## Novedades de la 0.21.0
+
+**La Pista sabe en qué parte de la canción va, como en una discoteca.**
+
+- **Sin batería** (la intro, un corte, un puente: 3 segundos sin bombo) la Pista va suave: la persecución avanza un paso por cada tiempo de la canción, con poco brillo y sin fogonazos. Ya no salta con cada nota de la melodía ni con el corito, que se veía improvisado. Si todavía no reconoce el ritmo, avanza con lo que suena, sin apurarse y sin quedarse quieta.
+- **Con el primer bombo** vuelve a los golpes con todo: la persecución y el estrobo como hasta ahora.
+- **Graves** ya no se dispara con el corito, una voz grave o un cambio de acorde: espera al bombo de verdad.
+- **Voz**: una nota de sinte, piano o guitarra que se toca y se va apagando ya no cuenta como voz. Una melodía de sinte nueva puede encenderla unos segundos, hasta que LUMEN la aprende.
 ## Novedades de la 0.20.0
 
 **Todo se maneja desde Escenario.** Se va **Live**: lo que tenía pasa al **Escenario**, que ahora es la consola del show y queda segundo en el menú.

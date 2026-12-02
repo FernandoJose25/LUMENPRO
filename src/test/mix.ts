@@ -118,6 +118,11 @@ export interface MixOptions {
   /** Cómo canta: sus notas (Hz), con autotune (la nota clavada, sin vibrato
    *  ni deslizarse) y con un estribillo (las mismas sílabas cada compás). */
   singer?: { f0s?: number[]; tuned?: boolean; hook?: boolean; rap?: boolean; coro?: boolean; echo?: boolean };
+  /** La intro (s): hasta ahí no suenan la batería ni el bajo, solo los acordes
+   *  (y la melodía); después entra el beat. */
+  intro?: number;
+  /** Una melodía de sinte al centro: notas cortas en corcheas, toda la canción. */
+  melody?: boolean;
 }
 
 /** Las vocales: dónde están sus formantes (Hz). */
@@ -144,6 +149,8 @@ export function reggaeton({
   without = [],
   tacet = [],
   singer = {},
+  intro = 0,
+  melody = false,
 }: MixOptions = {}): Mix {
   const n = Math.round(seconds * RATE);
   const left = new Float64Array(n);
@@ -154,6 +161,7 @@ export function reggaeton({
   const snares: number[] = [];
   const hats: number[] = [];
   for (let b = 0; b * beat < seconds; b++) {
+    if (b * beat < intro - 1e-9) continue;
     kicks.push(b * beat);
     snares.push((b + (b % 2 === 0 ? 0.75 : 0.5)) * beat);
     hats.push(b * beat, (b + 0.5) * beat);
@@ -211,7 +219,7 @@ export function reggaeton({
     const t = i / RATE;
     const which = Math.floor(t / bar) % 2;
     bassPhase += (2 * Math.PI * (which ? 44 : 49)) / RATE;
-    const b808 = (without.includes("bass") ? 0 : 0.35) * (Math.sin(bassPhase) + 0.3 * Math.sin(2 * bassPhase) + 0.12 * Math.sin(3 * bassPhase));
+    const b808 = (without.includes("bass") || t < intro ? 0 : 0.35) * (Math.sin(bassPhase) + 0.3 * Math.sin(2 * bassPhase) + 0.12 * Math.sin(3 * bassPhase));
     const since = t - Math.floor(t / bar) * bar;
     const swell = Math.min(1, since / 0.03);
     let [l, r] = [b808, b808];
@@ -229,6 +237,20 @@ export function reggaeton({
     });
     left[i] += l;
     right[i] += mono ? l : r;
+  }
+
+  // La melodía: un sinte que se pulsa en cada corchea y se apaga solo.
+  if (melody) {
+    const notes = [440, 523.3, 659.3, 523.3, 587.3, 493.9, 440, 392];
+    for (let i = 0; (i * beat) / 2 < seconds; i++) {
+      const f = notes[i % notes.length];
+      add((i * beat) / 2, beat / 2, (d) => {
+        let x = 0;
+        for (let h = 1; h <= 5; h++) x += (0.05 / h) * Math.sin(2 * Math.PI * h * f * d);
+        x *= Math.min(1, d / 0.005) * Math.exp(-d / 0.12);
+        return [x, x];
+      });
+    }
   }
 
   for (const [from, to] of tacet) {

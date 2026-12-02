@@ -98,6 +98,11 @@ const ALONE_SHARE = 0.8;
 /** ...y seguir en la misma nota que 20 ms antes (o una octava arriba o abajo),
  *  con este margen: el ruido de una caja cae en otra nota a cada instante. */
 const ALONE_SAME_NOTE = 0.02;
+/** Una nota que baja más de 1 dB cada 20 ms, desde a lo más 3 instantes
+ *  después de tocarse, se está apagando sola (un sinte pulsado, un piano,
+ *  una guitarra): no es una sílaba sostenida. */
+const FADING = 10 ** (-1 / 10);
+const PLUCK_PEAK = 3;
 /** Cuánto dura el eco de una nota cantada (un tiempo y medio a 95 BPM). */
 const ECHO_MS = 1000;
 /** Lo que suele sonar en la zona de la voz: el promedio de los últimos ~2 s; un
@@ -234,8 +239,12 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
   const column: number[] = [];
   const onsets: { t: number; value: number }[] = [];
   let lastOnset = -Infinity;
-  /** La nota que mejor explicaba lo que sobresalía 20 ms antes (0: ninguna). */
+  /** La nota que mejor explicaba lo que sobresalía 20 ms antes (0: ninguna) y cuánto juntaba. */
   let lastF0 = 0;
+  let lastCaught = 0;
+  /** Cuántos instantes seguidos va la misma nota, y cuántos viene bajando. */
+  let heldFor = 0;
+  let fallFor = 0;
   let ratio = 0;
   let usual = 0;
   let last = -Infinity;
@@ -377,9 +386,18 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
         const total = voicePower;
         const best = pick(total);
         voicePower = 0;
+        const caughtBefore = lastCaught;
+        lastCaught = best?.caught ?? 0;
         if (best) lastF0 = best.note.f0;
         const alone = best !== null && best.caught >= ALONE_SHARE * total;
         const held = best !== null && [0.5, 1, 2].some((octave) => Math.abs(Math.log((best.note.f0 * octave) / f0Before)) < ALONE_SAME_NOTE);
+        // La nota de un sinte, un piano o una guitarra se toca y se va
+        // apagando sola: empieza a bajar enseguida y sigue bajando. El que
+        // canta primero sostiene la sílaba (y un bajón suelto del vibrato no
+        // cuenta). Esa no es voz, aunque sus armónicos igual se restan de la pista.
+        heldFor = held ? heldFor + 1 : 0;
+        fallFor = held && best.caught < caughtBefore * FADING ? fallFor + 1 : 0;
+        const plucked = fallFor >= 2 && heldFor - fallFor <= PLUCK_PEAK;
         if (best && (matched || alone)) {
           // Sus armónicos se restan de la pista igual (una sílaba que recién
           // entra todavía no los muestra todos, ni sigue en su nota)...
@@ -395,7 +413,7 @@ export function createSeparator(hzPerBin: number, binCount: number): Separator {
           const strong = best.note.harmonics.map(([from, to]) => sung.subarray(from, to).reduce((a, b) => a + b, 0));
           const loudest = Math.max(...strong);
           const sounding = strong.filter((e) => e > 0 && e >= HARMONIC_FLOOR * loudest).length;
-          if ((matched || held) && sounding >= (best.note.f0 >= HIGH_F0 ? MIN_HARMONICS_HIGH : MIN_HARMONICS)) {
+          if ((matched || held) && !plucked && sounding >= (best.note.f0 >= HIGH_F0 ? MIN_HARMONICS_HIGH : MIN_HARMONICS)) {
             // Con lo de la octava de abajo: así no da saltos cuando la nota
             // que mejor la explica pasa de una octava a otra.
             for (let j = 0; j < voiceBins; j++) if (onNote[j]) voicePower += sung[j];
